@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHECK_PLAINTEXT, deriveGateKey, deriveIvKey, seal } from './crypto';
 import { folderSource, rangeDigests } from './disc';
-import { ImportScreen, WRONG_FILES } from './importScreen';
+import { ImportScreen, NOTES, WRONG_FILES } from './importScreen';
 import type { GateParams } from './params';
 import { fakeFiles } from './testDisc';
 
@@ -81,6 +81,14 @@ describe('ImportScreen', () => {
     await vi.waitFor(() => expect(s.message()).toBe('Choose the .cue file with the .bin.'));
     pick(s.image!, [new File(['FILE "disc.bin" BINARY\n'], 'disc.cue')]);
     await vi.waitFor(() => expect(s.message()).toBe('Choose the .bin file with the .cue.'));
+  });
+
+  it('says which CD it needs, what it reads, when it asks again, and that the site has no copy to give', () => {
+    show();
+    const notes = [...document.querySelectorAll('.au-gate-notes li')].map(li => li.textContent);
+    expect(notes).toEqual(NOTES);
+    expect(notes.join(' ')).toContain('English MS-DOS CD-ROM');
+    expect(notes.join(' ')).toContain("can't provide them");
   });
 
   it('a phone shows only the disc image choice', () => {

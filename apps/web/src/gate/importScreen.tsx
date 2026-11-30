@@ -17,6 +17,14 @@ const NO_WORKER = "This browser can't play the protected game. The demo still pl
 const PRIVATE = 'Your files stay on this device. Nothing is uploaded.';
 const UNREAD = "The files couldn't be read. Try choosing them again.";
 
+/** What the player needs to know before choosing: which disc, what the check reads, and when they'll be asked again (afu-blurb.md says the same). */
+export const NOTES = [
+  'It needs the English MS-DOS CD-ROM of Star Trek: The Next Generation – A Final Unity (1995). Other editions aren\'t recognized yet.',
+  "Only a few small parts of the CD's files are read, to check it's the right disc. Nothing is copied off it.",
+  "This browser remembers it, so you're asked once. A new browser or device asks again, and so does clearing this site's data.",
+  "Another Unity doesn't include the game's files, and can't provide them.",
+];
+
 export interface ImportScreenProps {
   params: GateParams;
   /** check.bin's bytes: the unlock is proved by opening it. */
@@ -140,6 +148,7 @@ export function ImportScreen({ params, check, onUnlocked, workerSupported }: Imp
             ? 'The game plays from your own copy. Choose a disc image of the CD: an .iso, or a .bin with its .cue.'
             : "The game plays from your own copy. Choose the CD's folder (the CD drive itself will do) or a disc image of it, or drop either here."}
         </p>
+        <ul class="au-gate-notes">{NOTES.map(n => <li key={n}>{n}</li>)}</ul>
         <div class="au-gate-choices">
           {!coarse && (
             <label class={`au-gate-choice${disabled ? ' au-gate-off' : ''}`}>

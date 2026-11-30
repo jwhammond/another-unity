@@ -17,6 +17,7 @@
 .au-gate-panel.au-gate-over { border-color: var(--au-gate-key-lit); background: #0c2238; }
 .au-gate-title { margin: 0; font-size: 20px; font-weight: bold; letter-spacing: 0.12em; text-transform: uppercase; color: var(--au-gate-key-lit); }
 .au-gate-lead { margin: 0; color: var(--au-gate-lit); }
+.au-gate-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--au-gate-key); }
 .au-gate-choices { display: flex; flex-wrap: wrap; gap: 10px; }
 /* (the label is the button: its file input is hidden inside it, still focusable and still a target for setInputFiles) */
 .au-gate-choice {
