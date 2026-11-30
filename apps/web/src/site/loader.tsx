@@ -12,6 +12,7 @@ const pages: Record<string, () => Promise<{ default: ComponentType }>> = {
   mission: () => import('./pages/Mission'),
   missions: () => import('./pages/MissionList'),
   tactical: () => import('./pages/Tactical'),
+  privacy: () => import('./pages/Privacy'),
 };
 
 export class UnknownPage extends Error {}

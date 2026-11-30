@@ -54,7 +54,7 @@ export function build(deps: Partial<BuildDeps> = {}): boolean {
   // (VITE_AU_DEPLOY=1 removes ?dev and the test hooks from the bundle (main.ts), and takes the sealed unity in place of the plain one
   // (games/index.ts). The build never writes source maps.)
   if (exec('npx', ['vite', 'build', '--outDir', out, '--emptyOutDir'], { cwd: WEB, env: { VITE_AU_DEPLOY: '1' } }) !== 0) return false;
-  for (const f of ['_headers', '404.html', '_redirects']) {
+  for (const f of ['_headers', '404.html', '_redirects', '_routes.json']) {
     if (existsSync(`${DEPLOY_FILES}/${f}`)) cpSync(`${DEPLOY_FILES}/${f}`, `${out}/${f}`);
   }
   console.log(`\ndeploy:build: ${out}`);

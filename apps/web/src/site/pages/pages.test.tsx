@@ -8,7 +8,7 @@ afterEach(() => { document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restor
 const tick = () => new Promise<void>(r => setTimeout(r, 0));
 
 describe('the engineering pages', () => {
-  for (const name of ['engine', 'afu', 'characters', 'enterprise', 'tactical', 'mission', 'missions']) {
+  for (const name of ['engine', 'afu', 'characters', 'enterprise', 'tactical', 'mission', 'missions', 'privacy']) {
     it(`${name}: renders in one frame with one h1`, async () => {
       const { pageFor } = await import('../loader');
       if (name === 'mission') document.body.dataset.world = 'horst3';
@@ -32,6 +32,12 @@ describe('the engineering pages', () => {
         expect(first[1]!.querySelectorAll('a').length).toBe(6);
         expect(root.querySelectorAll('.lc-hub > .lc-panel').length).toBe(6);
         expect(root.querySelector('.lc-hub .lc-panel p')!.textContent!.length).toBeGreaterThan(20);
+      }
+      if (name === 'privacy') {
+        // (no page in the side nav is current: it's reached from the footer)
+        expect(root.querySelector('[aria-current="page"]')).toBeNull();
+        expect([...root.querySelectorAll('h2')].map(h => h.textContent)).toEqual(['In your browser', 'When you send feedback', 'Hosting']);
+        expect(root.textContent).toContain("Your IP address isn't kept.");
       }
       if (name === 'afu') expect(root.querySelector('a[href="/engineering/afu/missions/"]')).not.toBeNull();
       if (name === 'engine') {

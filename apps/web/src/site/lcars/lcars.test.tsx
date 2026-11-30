@@ -20,6 +20,7 @@ describe('Frame', () => {
     expect(root.querySelector('h1')!.textContent).toBe('Another Unity');
     expect(root.querySelector('[aria-current="page"]')!.textContent).toContain('Home');
     expect(root.querySelector('footer')!.textContent).toContain('Another Unity claims no ownership');
+    expect(root.querySelector('footer a[href="/privacy/"]')!.textContent).toBe('Privacy');
   });
   it('refuses more than six side blocks', () => {
     const root = document.createElement('div');

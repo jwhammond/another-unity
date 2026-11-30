@@ -31,9 +31,10 @@ machine** (`wrangler pages deploy`), never Git integration, because the game's d
    - **One shared password** (Basic Auth, `functions/_middleware.ts`): set the secret `SITE_PASSWORD` on the project (dashboard >
      the project > Settings > Variables and Secrets > add, type *Secret*; or `npx wrangler pages secret put SITE_PASSWORD
      --project-name $CF_PAGES_PROJECT`). Optionally `SITE_USER` too: then the user name must match as well, otherwise any user name works.
-     With no `SITE_PASSWORD` the middleware only passes requests on, so an Access-only site is unaffected. It runs for **every**
-     request, and the free plan allows 100,000 Functions requests a day (a play session can make thousands): use Access for more than a
-     few testers, and for an Access-only site deploy with `DEPLOY_FUNCTIONS=0` so no function runs at all.
+     With no `SITE_PASSWORD` the middleware only passes requests on, so an Access-only site is unaffected. **Since the public launch
+     the password guards only `/api/*`:** `apps/web/deploy/_routes.json` runs Functions for `/api/*` alone, because the free plan allows
+     100,000 Functions requests a day and a play session can make thousands. To put the password back in front of every page, delete
+     `_routes.json` (and expect that limit).
 
 5. **Set up the gate, once** (with `GAMEDATA_DIR` pointing at the game's CD folder, below):
    `npm run gate:init`. It chooses, at random, which pieces of the CD the key is made from, and writes them with a random salt to
@@ -174,12 +175,17 @@ A deploy with `DEPLOY_FUNCTIONS=0` has no functions, so it has no feedback eithe
 - `index.html`, `/`, `sw.js`, `au-manifest.json`, `manifest.webmanifest`: `no-cache` (a deploy is seen on the next load).
 - Everything under `/assets/` (hashed names: code, art, audio, movies, models, fonts, packs): `public, max-age=31536000, immutable`.
 - Content types for `.webp`, `.opus`, `.ogg`, `.wav`, `.webm`, `.glb`, `.wasm`, `.fon`, `.pack`.
-- On every response: `X-Robots-Tag: noindex, nofollow, noarchive`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+- On every response: `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Permissions-Policy` (no camera, microphone or location), HSTS, and a CSP: own-origin scripts, styles (plus inline: the loading screen and
   the UI's style attributes), images, media, fonts and connections, with `data:`/`blob:` for the renderer and audio decoder, no objects, frames or other origins.
   `deploy:e2e` runs the game under it and fails on any violation.
 - `404.html` makes a missing file a real 404. Without it Pages answers any unknown path with the game's page (200), and a stale link to a script or image would get HTML.
 - No `_redirects`: the app has one page and uses query parameters.
+- `_routes.json`: Functions run for `/api/*` only (the feedback endpoint); every other request is a plain file, with no Functions limit.
+
+The site's address is `https://another-unity.dev` (`SITE_URL` in `apps/web/src/site/pageMeta.ts`). The build writes each page's title,
+description, canonical address and link-preview tags into its HTML from `PAGE_META` in that file (a page missing there fails the build),
+and writes `robots.txt` and `sitemap.xml` (the site's pages; not the game's) from the same list. A new site page needs its line there.
 
 ## The offline cache and the login
 

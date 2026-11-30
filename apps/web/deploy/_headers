@@ -2,7 +2,6 @@
 # Pages joins the headers of every rule a URL matches. Limits: 100 rules, 2000 characters a line.
 
 /*
-  X-Robots-Tag: noindex, nofollow, noarchive
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
