@@ -18,7 +18,7 @@ Nothing is sent unless you press SEND on the feedback page. A report holds:
 - the build of the site, your browser's name and language, your screen size, your time zone, and any recent errors on the page;
 - the country the report came from, as Cloudflare sees it. Your IP address isn't kept.
 
-Reports are kept in private storage that only the maintainer reads, and are used only to find and fix problems. To have a report deleted, send another one asking, with the report's number (shown when it was sent).
+Reports are kept in private storage that only the maintainer reads, are used only to find and fix problems, and are deleted automatically after 180 days. To have a report deleted, send another one asking, with the report's number (shown when it was sent).
 
 Before a report is sent, Cloudflare Turnstile checks that a person is sending it. It looks at signals from your browser under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 

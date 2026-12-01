@@ -147,7 +147,7 @@ The player's IP address and the Turnstile token are not kept. Only the country C
 The feature stays off (503, and the page says "Feedback cannot be sent from here") until all three settings below exist.
 
 **Setting it up, once:**
-1. **R2:** create a bucket, for example `au-feedback`, under R2 > Create bucket. Then in Workers & Pages > `another-unity` > Settings > Bindings,
+1. **R2:** create a bucket, named `another-unity-feedback`, under R2 > Create bucket. Then in Workers & Pages > `another-unity` > Settings > Bindings,
    add an R2 bucket binding named `FEEDBACK` for that bucket. Add it to Production and to Preview if you use previews.
 2. **Turnstile:** Turnstile > Add widget, mode Managed, with hostnames `another-unity.pages.dev` and your own domain when you have one.
 3. **Keys:** in the project's Settings > Variables and Secrets, add:
@@ -156,8 +156,12 @@ The feature stays off (503, and the page says "Feedback cannot be sent from here
 4. **Optional:** add `FEEDBACK_WEBHOOK` as a secret, a Discord or Slack incoming-webhook URL. Each kept report posts one line there.
 5. **Deploy again,** so the new settings take effect. Then send a test report from the game.
 
-**Reading the reports:** R2 > `au-feedback`, under `reports/<date>/`, one JSON file per report, named by its time and its short id. That is
+**Reading the reports:** R2 > `another-unity-feedback`, under `reports/<date>/`, one JSON file per report, named by its time and its short id. That is
 the id the player was shown. To reproduce a report, save its `save` field to a `.json` file and load it in the game with SETTINGS > GAME > IMPORT.
+
+**Keeping them:** the bucket has a lifecycle rule, `expire-reports-180d`, that deletes everything under `reports/` 180 days after it arrived
+(the privacy page says so). It was added with `wrangler r2 bucket lifecycle add another-unity-feedback expire-reports-180d reports/ --expire-days 180`;
+`wrangler r2 bucket lifecycle list another-unity-feedback` shows it. Download a report you want to keep longer.
 
 **Trying it locally:** `deploy:preview` turns feedback on when both keys are set, with a local bucket in place of R2. Turnstile's test keys
 always pass, so the round trip works offline from Cloudflare's checks:
