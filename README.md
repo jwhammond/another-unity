@@ -3,6 +3,8 @@
 A browser remake of the 1995 adventure game A Final Unity. The engine runs in the browser; the game's
 content is lifted from the original data into a content model the engine plays.
 
+Play it at **[another-unity.dev](https://another-unity.dev)**, with your own copy of the game.
+
 ## Where it comes from
 
 The engine is derived from ScummVM's Unity engine: large parts are ported from it, and the source
