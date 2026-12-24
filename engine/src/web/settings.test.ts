@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { KEY_MAP } from '../view/combat/controls';
 import { BINDABLE_ACTIONS, DEFAULT_KEYS } from '../view/combat/bindings';
-import { artWord, barSegments, DEFAULT_SETTINGS, levelFromBar, needsArtReload, nextArt, readSettings, SETTINGS_KEY, startingArtSet, writeSettings } from './settings';
+import { artWord, barSegments, DEFAULT_SETTINGS, levelFromBar, needsArtReload, nextArt, readSettings, SETTINGS_KEY, startingArtSet, withArtChoice, writeSettings } from './settings';
 import { SettingsRecord } from './settingsPort';
 
 const store = (o: Record<string, string>) => ({ getItem: (k: string) => o[k] ?? null });
@@ -176,5 +176,45 @@ describe('settings', () => {
     expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ art: true, artSet: 'original' });
     record.change({ art: false, artSet: 'original' });
     expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ art: true, artSet: 'original' });
+  });
+
+  describe('the first choice of ORIGINAL turns the CRT filter on', () => {
+    const fresh = { art: true, artSet: 'repainted' as const, originalChosen: false };
+    it('turns it on, and remembers the choice was made', () => {
+      expect(withArtChoice(fresh, { art: true, artSet: 'original' })).toEqual({ art: true, artSet: 'original', crt: true, originalChosen: true });
+      // (from OFF too, and by naming only the set while the art is on)
+      expect(withArtChoice({ ...fresh, art: false }, { art: true, artSet: 'original' })).toMatchObject({ crt: true });
+      expect(withArtChoice(fresh, { artSet: 'original' })).toMatchObject({ crt: true });
+    });
+    it('leaves the filter alone after the first time, and for anything but choosing ORIGINAL', () => {
+      expect(withArtChoice({ ...fresh, originalChosen: true }, { art: true, artSet: 'original' })).toEqual({ art: true, artSet: 'original' });
+      expect(withArtChoice(fresh, { art: true, artSet: 'repainted' })).toEqual({ art: true, artSet: 'repainted' });
+      expect(withArtChoice(fresh, { art: false, artSet: 'original' })).toEqual({ art: false, artSet: 'original' });
+      expect(withArtChoice({ ...fresh, artSet: 'original' }, { master: 0.3 })).toEqual({ master: 0.3 });
+    });
+    it('a filter set in the same change wins', () => {
+      expect(withArtChoice(fresh, { art: true, artSet: 'original', crt: false })).toEqual({ art: true, artSet: 'original', crt: false, originalChosen: true });
+    });
+    it('the record applies it, keeps it, and then keeps the player\'s own filter setting', () => {
+      const o: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify(DEFAULT_SETTINGS) };
+      const storage = { getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } };
+      const record = new SettingsRecord(() => storage);
+      record.change({ art: true, artSet: 'original' });
+      expect(record.now.crt).toBe(true);
+      expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ artSet: 'original', crt: true, originalChosen: true });
+      record.change({ crt: false });
+      record.change({ art: true, artSet: 'repainted' });
+      record.change({ art: true, artSet: 'original' });
+      expect(record.now.crt).toBe(false);
+      expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ crt: false });
+    });
+    it('?artset=original is not a choice: the filter stays off', () => {
+      const o: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify(DEFAULT_SETTINGS) };
+      const storage = { getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } };
+      const record = new SettingsRecord(() => storage, { artSet: 'original' });
+      expect(record.now.crt).toBe(false);
+      record.change({ master: 0.2 });
+      expect(record.now.crt).toBe(false);
+    });
   });
 });

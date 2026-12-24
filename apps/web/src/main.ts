@@ -3,7 +3,7 @@ import '@another-unity/engine/ui/base.css';
 import '@another-unity/engine/ui/ship/ship.css';
 import '@another-unity/engine/ui/admin/admin.css';
 import { ending, SaveError } from '@another-unity/engine';
-import { arrivalMovie, ArtButton, artSetParam, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, Mixer, pageStorage, readSettings, SaveSlots, Session, ShipPanel, startingArt, startingArtSet, textureLedger, WakeLockKeeper, writeSettings } from '@another-unity/engine/web';
+import { arrivalMovie, ArtButton, artSetParam, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, Mixer, pageStorage, readSettings, SaveSlots, Session, ShipPanel, startingArt, startingArtSet, textureLedger, WakeLockKeeper, withArtChoice, writeSettings } from '@another-unity/engine/web';
 import { h, render, type ComponentChildren } from 'preact';
 import { SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
 import { bindContextLoss } from './contextLoss';
@@ -254,7 +254,8 @@ async function main(): Promise<void> {
     word: artSet === 'original' ? 'ORIGINAL' : 'REPAINTED',
     next: () => {
       const storage = pageStorage();
-      writeSettings(storage, { ...readSettings(storage), art: true, artSet: artSet === 'original' ? 'repainted' : 'original' });
+      const now = readSettings(storage);
+      writeSettings(storage, { ...now, ...withArtChoice(now, { art: true, artSet: artSet === 'original' ? 'repainted' : 'original' }) });
       reloadForArtSet();
     },
   } : undefined;

@@ -21,6 +21,8 @@ export interface Settings {
   artSet: ArtSet;
   /** The CRT filter over the screen (the port's). */
   crt: boolean;
+  /** ORIGINAL has been chosen before: the first choice of it also turns the CRT filter on (withArtChoice), later ones leave it alone. */
+  originalChosen: boolean;
   /** 3D SOUND: combat's effects panned by their bearing from the camera (the port's; off is the original's mono mix). */
   threeD: boolean;
   difficulty: 0 | 1 | 2; assists: CombatAssists; combat: CombatOptions; keys: KeyBindings;
@@ -33,7 +35,7 @@ const LEGACY_ASSISTS = 'au.combatAssists';
 const LEGACY_HOTSPOTS = 'au.hotspotLabels';
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
-  master: 0.5, voices: 1, music: 1, text: true, art: true, artSet: 'repainted', crt: false, hotspots: false, movies: true, threeD: true,
+  master: 0.5, voices: 1, music: 1, text: true, art: true, artSet: 'repainted', crt: false, originalChosen: false, hotspots: false, movies: true, threeD: true,
   difficulty: 1, assists: ORIGINAL_ASSISTS,
   combat: Object.freeze({ stars: true, resolution: 1, radar: true, detail: 'high' }),
   keys: DEFAULT_KEYS,
@@ -99,6 +101,7 @@ export function readSettings(storage: Pick<Storage, 'getItem'> | undefined): Set
     art: flag(s.art, DEFAULT_SETTINGS.art),
     artSet: s.artSet === 'repainted' || s.artSet === 'original' ? s.artSet : DEFAULT_SETTINGS.artSet,
     crt: flag(s.crt, DEFAULT_SETTINGS.crt),
+    originalChosen: flag(s.originalChosen, DEFAULT_SETTINGS.originalChosen),
     hotspots: flag(hotspots, DEFAULT_SETTINGS.hotspots),
     movies: flag(s.movies, DEFAULT_SETTINGS.movies),
     threeD: flag(s.threeD, DEFAULT_SETTINGS.threeD),
@@ -127,6 +130,16 @@ export function writeSettings(storage: Pick<Storage, 'setItem'> | undefined, s: 
 export function artWord(s: Pick<Settings, 'art' | 'artSet'>): 'REPAINTED' | 'ORIGINAL' | 'OFF' {
   if (!s.art) return 'OFF';
   return s.artSet === 'original' ? 'ORIGINAL' : 'REPAINTED';
+}
+
+/**
+ * A settings change, with what choosing ORIGINAL brings: the first time the player chooses it (the art on, the set original), the CRT
+ * filter comes on with it, unless the same change sets the filter itself. After that the filter stays wherever the player puts it.
+ */
+export function withArtChoice(now: Pick<Settings, 'art' | 'artSet' | 'originalChosen'>, change: Partial<Settings>): Partial<Settings> {
+  const art = change.art ?? now.art, artSet = change.artSet ?? now.artSet;
+  if (!('art' in change || 'artSet' in change) || !art || artSet !== 'original' || now.originalChosen) return change;
+  return 'crt' in change ? { ...change, originalChosen: true } : { ...change, crt: true, originalChosen: true };
 }
 
 /** A press of the ART box: REPAINTED, ORIGINAL, OFF, and round again. A game with no original art skips ORIGINAL. */

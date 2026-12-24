@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readSettings, writeSettings, type Settings } from './settings';
+import { readSettings, withArtChoice, writeSettings, type Settings } from './settings';
 
 /** The admin console's sounds (phase4_rest.md §6.2): rgcd as it opens, beep7 a button, beep14 a sound bar, softbop a toggle. */
 export type ConsoleSound = 'rgcd' | 'beep7' | 'beep14' | 'softbop';
@@ -78,7 +78,9 @@ export class SettingsRecord {
   }
 
   /** Takes a change, returning the settings now in force; the stored record changes only for the fields not overridden. */
-  change(change: Partial<Settings>): Readonly<Settings> {
+  change(asked: Partial<Settings>): Readonly<Settings> {
+    // (the first choice of ORIGINAL turns the CRT filter on with it)
+    const change = withArtChoice(this.current, asked);
     // (checked as a stored record is: a level clamped to 0..1, a value that is not one of the field's its default)
     const next = readSettings({ getItem: () => JSON.stringify({ ...this.current, ...change }) });
     this.current = next;

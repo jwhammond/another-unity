@@ -39,6 +39,6 @@ export * from '../dev/trace';
 export type { DevPort } from '../dev/overlay';
 export * from './feedback';
 // (the stored settings, which the app reads before the session starts, to load the chosen art set, and the title's Art button writes: Plan 36)
-export { readSettings, startingArtSet, writeSettings, type ArtSet, type Settings } from './settings';
+export { readSettings, startingArtSet, withArtChoice, writeSettings, type ArtSet, type Settings } from './settings';
 export { pageStorage } from './settingsPort';
 export { artSetParam, ORIGINAL_PRESENTATION, originalArtText, startingArt, withArtSet, withOriginalArt } from '../view/originalArt';

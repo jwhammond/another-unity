@@ -65,6 +65,9 @@ is published by `npm run art -- original publish all` (`docs/unity-local.md`, "O
 whole game frame, movies included, with either art set: one `div.au-crt` (`engine/src/ui/crt.tsx`, base.css), last in the HUD,
 `pointer-events: none`, so every click goes through it. One scanline per original row (480) when the frame is at least 1440 device
 pixels high, else one per two rows (240).
+The first time a player chooses ORIGINAL (from the PADD, the title or the pill), the filter comes on with it; after that it stays
+wherever the player puts it (`withArtChoice` in `engine/src/web/settings.ts`, remembered as `originalChosen`). `?artset=` is not a choice and
+leaves it alone.
 
 - **Masks.** A room's `art.rooms.<id>.masks` are images cut from its plate, one per mask object, each with the rect it covers and a floor
   `depth`. The stage draws each as a transparent quad standing on the floor at that depth (no depth test: three draws them far to near), so
@@ -193,7 +196,7 @@ plain `games/unity` as before, and the demo is never sealed. Code: `apps/web/src
   (Tactical's Combat Options up), while a warp is pending, while a line is said or a dialog is up, and while input is blocked; the Admin
   buttons then keep the held item (they drop it only when the console opens), and Esc with an item held lets go of it first, opening the console only on a second press.
 - **Settings record:** one `au.settings` JSON record in `localStorage` (`engine/src/web/settings.ts`), per browser and not in a save: master,
-  voices and music levels, text, art, the art set (`artSet`: `repainted` or `original`), hotspot labels, movies, the CRT filter (`crt`), 3D sound, difficulty, the combat assists, combat options (stars, resolution, radar,
+  voices and music levels, text, art, the art set (`artSet`: `repainted` or `original`), hotspot labels, movies, the CRT filter (`crt`, and `originalChosen`), 3D sound, difficulty, the combat assists, combat options (stars, resolution, radar,
   detail) and the keys. **3D SOUND** (COMBAT tab since Plan 36, on by default; `threeD`) pans combat's effects by their ship's bearing from the camera
   (0.6 sin of the bearing, never past ±0.6, keeping the level: a mono effect is raised by √2 under the panner, so it is unity at the centre; the crew's cues and sounds at the camera stay centred); off, the mix is the original's mono,
   with no panner at all. It is read leniently (a bad field is its default, and a record from before 3D SOUND reads it as on) and folds in the old `au.difficulty`, `au.combatAssists` and
