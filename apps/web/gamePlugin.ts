@@ -7,17 +7,17 @@ const NO_GAME = '\0au-no-game';
 const SEALED_DIR = fileURLToPath(new URL('../../games/unity/.sealed', import.meta.url));
 
 /**
- * The unity modules games/index.ts imports that a build replaces with an empty one. A plain build never takes the sealed module; a
- * deploy build never takes the plain one, nor the sealed one when `gate:seal` hasn't written games/unity/.sealed (a demo-only deploy):
+ * The modules games/index.ts imports that a build replaces with an empty one. A plain build never takes the sealed module; a
+ * deploy build never takes the dev games, nor the plain unity one, nor the sealed one when `gate:seal` hasn't written games/unity/.sealed (a demo-only deploy):
  * its imports of the sealed files would not resolve.
  */
 export function gameModuleStubs(deploy: boolean, sealedPresent: boolean): string[] {
   if (!deploy) return ['./unitySealed'];
-  return sealedPresent ? ['./unity'] : ['./unity', './unitySealed'];
+  return sealedPresent ? ['./unity', './devPackages'] : ['./unity', './unitySealed', './devPackages'];
 }
 
 /**
- * Keeps the unity module a build doesn't take out of it altogether. games/index.ts's choice is a constant, but Rollup still loads a
+ * Keeps a game module a build doesn't take out of it altogether. games/index.ts's choice is a constant, but Rollup still loads a
  * module behind a dead `import()`, and Vite emits that module's `?url` media as it loads it: without this, a deploy build would carry
  * the plain games/unity media beside the sealed copies. It also tells games/index.ts whether the sealed game is in the build
  * (import.meta.env.VITE_AU_SEALED). `sealedDir` is where the sealed files are looked for (AU_SEALED_DIR overrides it, for a test build).

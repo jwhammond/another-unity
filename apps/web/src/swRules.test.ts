@@ -47,6 +47,18 @@ describe('classify (production)', () => {
     expect(prod('/elsewhere/a.webp')).toBeNull();
     expect(prod('/assets/readme.txt')).toBeNull();
   });
+  it('design/ is not cached', () => {
+    // (the editor's view build (apps/editor, Plan 37) has its own index and assets: the game's caches never answer for it, offline or not)
+    for (const path of ['/design', '/design/', '/design/index.html', '/design/assets/index-a1b2c3d4.js', '/design/assets/plate-a1b2c3d4.webp']) {
+      expect(prod(path), path).toBeNull();
+      expect(prod(path, true), `${path} (a navigation)`).toBeNull();
+      expect(classify(path, { dev: true }), `${path} (dev)`).toBeNull();
+    }
+    const m = buildManifest('v1', [{ path: 'design/index.html', size: 1 }, { path: 'design/assets/index-a1b2c3d4.js', size: 1 }, { path: 'design/assets/plate-a1b2c3d4.webp', size: 1 }]);
+    expect([...m.shell, ...m.data, ...m.assets.map(a => a.url)].filter(u => u.startsWith('/design'))).toEqual([]);
+    // (a game page whose name only starts so is still the game's)
+    expect(prod('/designs/', true)).toBe('shell');
+  });
 });
 
 describe('classify (dev server)', () => {

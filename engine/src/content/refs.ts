@@ -64,6 +64,10 @@ function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: 
   const isObject = (id: string) => c.objects[id] !== undefined;
   const isScreen = (id: string) => c.screens[id] !== undefined;
 
+  const checkFlag = (id: string, path: string) => {
+    if (!Object.hasOwn(c.flags, id)) report(path, `unknown flag "${id}"`);
+  };
+
   groups.forEach((group, i) => {
     const p = `${path}[${i}]`;
     const w = group.when;
@@ -73,6 +77,7 @@ function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: 
       if (w.near?.at && !hasMarker(c, def.screen, w.near.at)) {
         report(`${p}.when.near.at`, `unknown marker "${w.near.at}" on screen "${def.screen}"`);
       }
+      (w.flags ?? []).forEach((t, j) => checkFlag(t.flag, `${p}.when.flags[${j}].flag`));
       (w.checks ?? []).forEach((ch, j) => {
         const cp = `${p}.when.checks[${j}]`;
         if ('emptyAt' in ch) {
@@ -176,6 +181,14 @@ function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: 
       } else if ('ship' in fx) {
         const u = 'universe' in fx.ship ? fx.ship.universe : undefined;
         if (u && !isObject(u.object)) report(`${ep}.ship.universe.object`, `unknown object "${u.object}"`);
+      } else if ('flag' in fx) {
+        const f = fx.flag;
+        if ('set' in f) checkFlag(f.set, `${ep}.flag.set`);
+        else if ('clear' in f) checkFlag(f.clear, `${ep}.flag.clear`);
+        else {
+          checkFlag(f.add.flag, `${ep}.flag.add.flag`);
+          if (c.flags[f.add.flag]?.kind === 'bool') report(`${ep}.flag.add.flag`, `"${f.add.flag}" is a bool flag: set or clear it`);
+        }
       } else if ('choose' in fx) {
         fx.choose.options.forEach((option, k) => checkGroups(c, def, option.do, `${ep}.choose.options[${k}].do`, report));
       }
@@ -272,6 +285,12 @@ function checkConversations(c: GameContent, where: Map<string, string>, out: str
       for (const who of Object.keys(r.voices ?? {})) {
         if (!c.objects[who]?.crew) report(`${p}.voices`, `"${who}" is not a crew object`);
       }
+      for (const who of Object.keys(r.variants ?? {})) {
+        if (!c.objects[who]?.crew) report(`${p}.variants`, `"${who}" is not a crew object`);
+      }
+      (r.exchange ?? []).forEach((line, j) => {
+        if (!c.objects[line.speaker]) report(`${p}.exchange[${j}].speaker`, `unknown object "${line.speaker}"`);
+      });
       (r.results ?? []).forEach((list, k) => checkGroups(c, owner, list, `${p}.results[${k}]`, report));
     });
   }

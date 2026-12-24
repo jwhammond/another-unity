@@ -19,6 +19,7 @@ const content: GameContent = {
   rules: { items: {}, lines: {} },
   conversations: {},
   advice: {},
+  flags: {},
 };
 
 describe('createInitialState', () => {

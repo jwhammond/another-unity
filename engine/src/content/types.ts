@@ -29,6 +29,15 @@ export type Check =
       passIfInactive?: true;
     };
 
+/** A named story flag (flags.yaml). A bool holds 0 or 1; `start` defaults to 0. */
+export interface FlagDef { id: string; kind: 'bool' | 'counter'; start?: number }
+
+/** `is` tests a bool flag, the numbers a counter; every test given must hold. */
+export interface FlagTest { flag: string; is?: boolean; equals?: number; atLeast?: number; atMost?: number }
+
+/** `set` and `clear` make a flag 1 and 0; `add` is for counters. */
+export type FlagFx = { set: string } | { clear: string } | { add: { flag: string; by: number } };
+
 export interface Condition {
   other?: string;
   who?: string;
@@ -40,6 +49,8 @@ export interface Condition {
   skill?: number;
   counter?: { mode: 'when' | 'until'; value: number };
   checks?: Check[];
+  /** Story flags, tested after `checks`. */
+  flags?: FlagTest[];
   stop?: boolean;
 }
 
@@ -189,6 +200,7 @@ export type Effect =
   | ({ restartTimers: true } & Stop)
   | ({ missing: MissingFx } & Stop)
   | ({ ship: ShipFx } & Stop)
+  | ({ flag: FlagFx } & Stop)
   | ({ choose: { question: string; options: [ChoiceOption, ChoiceOption] } } & Stop);
 
 export interface RuleGroup {
@@ -323,6 +335,8 @@ export interface GameContent {
   rules: GameRules;
   conversations: Record<string, ConversationDef>;
   advice: Record<string, AdviceDef>;
+  /** flags.yaml's story flags; empty for a game without it. */
+  flags: Record<string, FlagDef>;
   /** The starship's content (universe.yaml, ship.yaml, computer.yaml); unset for a game without a ship. */
   ship?: ShipContent;
 }
@@ -409,6 +423,14 @@ export interface ReplyDef {
   voice?: string;
 }
 
+export interface ExchangeLine {
+  speaker: string;
+  text: string;
+  voice?: string;
+  /** Skipped if the speaker isn't here; without it the response isn't offered. */
+  optional?: true;
+}
+
 export interface ChangeDef {
   to: ResponseState;
   situation: number;
@@ -424,6 +446,8 @@ export interface ResponseDef {
   voice?: string;
   /** A voice for each crew member who might say the text (voice group 0xfd). */
   voices?: Record<string, string>;
+  /** By crew id: the wording (and voice) that member uses instead of `text`. */
+  variants?: Record<string, Line>;
   /** The speaker only turns (voice groups 0xfb, 0xfc), and the text isn't said. */
   turn?: 'left' | 'right';
   state: ResponseState;
@@ -433,6 +457,8 @@ export interface ResponseDef {
   /** One is picked at random, unless `joined`, when the first two make one reply. */
   replies?: ReplyDef[];
   joined?: true;
+  /** Lines said in order after the choice; not with `replies`. */
+  exchange?: ExchangeLine[];
   /** The situation to go on to; none ends the conversation. */
   next?: number;
   changes?: ChangeDef[];

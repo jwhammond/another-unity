@@ -54,7 +54,7 @@ describe('createInitialState, version 2', () => {
 
   it('starts everything else empty', () => {
     expect(createInitialState(game())).toMatchObject({
-      version: 4, phaserSetting: 0, advice: { id: null, every: 0, due: 0 },
+      version: 5, phaserSetting: 0, advice: { id: null, every: 0, due: 0 },
       onCloseup: false, pendingHail: null,
       beamTarget: null, readings: [], computer: { hidden: [], readings: [] }, adviceMode: 0, conversationLog: [], beamWorld: null, onShip: null,
     });

@@ -21,6 +21,10 @@ own machine. A deployed site unlocks the game from your CD in the browser; see
 
 Without a CD there is a small built-in demo made of made-up content: open the site with `?game=demo`.
 
+## The scene editor
+
+`apps/editor` makes and edits a new game of your own: see [docs/editor.md](docs/editor.md).
+
 ## Building and testing
 
 Node 22 or later. `npm install`, then `npm run typecheck`. `npm run ci` runs the checks that need no game

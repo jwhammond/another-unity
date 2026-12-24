@@ -15,11 +15,11 @@ const env = {
 };
 const repo = '/work/repo';
 
-function harness(e: Record<string, string | undefined>, argv: string[] = []) {
+function harness(e: Record<string, string | undefined>, argv: string[] = [], games?: (repoDir: string) => Record<string, string[]>) {
   const calls: { cmd: string; args: string[] }[] = [];
   const out: string[] = [];
   const run: Runner = (cmd, args) => (calls.push({ cmd, args }), 0);
-  const code = runBackup(argv, e, { run, mkdir: () => {}, log: (l) => out.push(l) }, repo);
+  const code = runBackup(argv, e, { run, mkdir: () => {}, log: (l) => out.push(l), games }, repo);
   return { calls, out, code };
 }
 
@@ -34,6 +34,17 @@ describe('planBackup', () => {
     expect(p.paths).toContain('/home/u/.cache/au-backup');
     expect(p.bundles.map((b) => b.repo)).toEqual(['/work/repo', '/home/u/pcode/scummvm-export']);
     expect(p.targets.map((t) => t.name)).toEqual(['local', 'r2']);
+  });
+
+  it("adds each new game's media folders that are there, and none of games/unity's", () => {
+    const games = { unity: ['art', 'audio', 'gate.yaml'], mine: ['art', 'audio', 'game.yaml', 'models', 'screens'], other: ['space', 'movies'] };
+    const p = planBackup(env, { withRuns: false }, repo, games);
+    expect(p.paths.filter((x) => x.startsWith('/work/repo/games/'))).toEqual([
+      '/work/repo/games/unity/gate.yaml',
+      '/work/repo/games/mine/art', '/work/repo/games/mine/audio', '/work/repo/games/mine/models',
+      '/work/repo/games/other/movies', '/work/repo/games/other/space',
+    ]);
+    expect(planBackup(env, { withRuns: false }, repo).paths.filter((x) => x.includes('/games/'))).toEqual(['/work/repo/games/unity/gate.yaml']);
   });
 
   it('adds unity-raw only with --with-runs', () => {
@@ -70,6 +81,13 @@ describe('runBackup', () => {
     expect(backups.length).toBe(2);
     for (const b of backups) expect(b.args.slice(0, 3)).toEqual(['backup', '--compression', 'max']);
     expect(calls[0]!.cmd).toBe('git');
+  });
+
+  it("backs up the games' media folders the repo lists", () => {
+    const seen: string[] = [];
+    const { calls } = harness(env, [], (dir) => (seen.push(dir), { mine: ['art', 'rooms'] }));
+    expect(seen).toEqual([repo]);
+    for (const b of calls.filter((c) => c.cmd === 'restic')) expect(b.args).toContain('/work/repo/games/mine/art');
   });
 
   it('never prints a secret or a repo url', () => {

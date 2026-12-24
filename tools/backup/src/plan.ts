@@ -14,6 +14,12 @@ export type BackupPlan = {
 // the art cache's own work. Its models, venvs and ComfyUI come back by themselves, so they are not listed.
 const ART_FOLDERS = ['work', 'refs', 'comfy-io', 'originals', 'bench', 'bench-remote'];
 
+/** A new game's media (games/<id>/, not games/unity): the editor keeps these out of git, for their size (docs/editor.md). */
+export const GAME_MEDIA = ['art', 'audio', 'models', 'movies', 'space'];
+
+/** What is in each game's folder under games/, by id: the names of its entries. */
+export type GameDirs = Record<string, string[]>;
+
 const needing = (env: Env, missing: string[]) => (name: string): string | undefined => {
   const v = env[name];
   if (!v) missing.push(name);
@@ -41,7 +47,11 @@ export function planTargets(env: Env): Pick<BackupPlan, 'targets' | 'missing'> {
   return { targets, missing };
 }
 
-export function planBackup(env: Env, flags: { withRuns: boolean }, repoDir: string = process.cwd()): BackupPlan {
+/**
+ * `games` lists games/ (the caller reads it): each game's media folders that are there go in, but games/unity's, which the
+ * art and unity:build make again.
+ */
+export function planBackup(env: Env, flags: { withRuns: boolean }, repoDir: string = process.cwd(), games: GameDirs = {}): BackupPlan {
   const { targets, missing } = planTargets(env);
   const need = needing(env, missing);
 
@@ -58,6 +68,10 @@ export function planBackup(env: Env, flags: { withRuns: boolean }, repoDir: stri
   if (art) for (const f of ART_FOLDERS) paths.push(join(art, f));
   if (cd) paths.push(cd);
   paths.push(join(repoDir, 'games/unity/gate.yaml'));
+  // (only folders that are there: restic counts a missing path as a failed backup)
+  for (const id of Object.keys(games).filter((g) => g !== 'unity').sort()) {
+    for (const f of GAME_MEDIA) if (games[id]!.includes(f)) paths.push(join(repoDir, 'games', id, f));
+  }
   const bundles: BackupPlan['bundles'] = [];
   if (home) {
     if (flags.withRuns) paths.push(join(home, 'pcode/unity-raw'));

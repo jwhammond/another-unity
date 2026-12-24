@@ -3,6 +3,9 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
+  "exports": {
+    ".": "./src/build.ts"
+  },
   "dependencies": {
     "@another-unity/engine": "*",
     "@another-unity/lift": "*",

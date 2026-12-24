@@ -35,8 +35,12 @@ export function withVersionMeta(html: string, version: string): string {
   return html.replace(/<head(\s[^>]*)?>/i, m => `${m}${tag}`);
 }
 
+/** The editor's view build (apps/editor, Plan 37), a site of its own under the game's origin: the worker never answers for it. */
+const DESIGN = /^\/design(\/|$)/;
+
 /** Which cache a request for `path` goes to, or null if the worker leaves it alone (the network handles it). */
 export function classify(path: string, opts: { dev: boolean; navigate?: boolean; search?: string }): Bucket | null {
+  if (DESIGN.test(path)) return null;
   if (opts.dev) {
     // (the dev server: only the media files themselves. Code, HMR and the module proxies for an import (`x.png?import`, `?url`, `?raw`) are never touched)
     if (/[?&](import|url|raw|inline|worker)\b/.test(opts.search ?? '')) return null;

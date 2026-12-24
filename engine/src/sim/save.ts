@@ -7,7 +7,7 @@ import { newComputerState } from './computer';
 import { normalizeSeed } from './rng';
 import { newShipState, returnAwayTeam, SHIP_TOUR, STATION_CODE } from './ship';
 import { newSystems } from './shipSystems';
-import { conversationShape, STATE_VERSION, type WorldState } from './state';
+import { conversationShape, startFlags, STATE_VERSION, type WorldState } from './state';
 import type { ShipFx } from '../content/types';
 
 export class SaveError extends Error {
@@ -145,6 +145,7 @@ const worldStateSchema: z.ZodType<WorldState, z.ZodTypeDef, unknown> = z.object(
   spritesLoaded: z.array(z.string()).default([]),
   onShip: z.object({ gameOver: z.number().int().nullable() }).strict().nullable(),
   ship: shipSchema,
+  flags: z.record(z.number().int()),
 }).strict();
 
 /** UnityEngine::canSaveGameStateCurrently's refusal in a battle (save.cpp:156-159): ScummVM's own words. */
@@ -187,6 +188,7 @@ export function deserializeSave(text: string, content: GameContent): LoadedSave 
   if (version === 2) data = migrateV2(data, content);
   let queued: ShipFx[] = [];
   if (version <= 3) ({ data, queued } = migrateV3(data, content));
+  if (version <= 4) data = migrateV4(data, content);
 
   const result = worldStateSchema.safeParse(data);
   if (!result.success) {
@@ -199,6 +201,8 @@ export function deserializeSave(text: string, content: GameContent): LoadedSave 
   // (units are by index: a save made with another ship's units starts afresh)
   const units = content.ship?.data.units.length ?? 0;
   if (state.ship.systems.units.length !== units) state.ship.systems = newSystems(content.ship);
+  // (a flag declared since the save was made, as an author adds them while play-testing, starts at its start value)
+  state.flags = { ...startFlags(content), ...state.flags };
   checkMatchesContent(state, content);
   for (const fx of queued) {
     if ('universe' in fx && !Object.hasOwn(state.objects, fx.universe.object)) {
@@ -243,9 +247,14 @@ function migrateV3(data: unknown, content: GameContent): { data: unknown; queued
   // (a v3 save made while the team is away has no start time for the ship's timers, which the return delays by: it is now, M12)
   if (ship && old.onShip === null && typeof old.tick === 'number') (ship as { awaySince: number | null }).awaySince = old.tick;
   return {
-    data: { ...old, version: STATE_VERSION, phaser, ship, computer: newComputerState(content), adviceMode: 0, conversationLog: [], beamWorld: null },
+    data: { ...old, version: 4, phaser, ship, computer: newComputerState(content), adviceMode: 0, conversationLog: [], beamWorld: null },
     queued: parsed.data,
   };
+}
+
+/** v4 to v5: the story flags take their start values. */
+function migrateV4(data: unknown, content: GameContent): unknown {
+  return { ...(data as Record<string, unknown>), version: 5, flags: startFlags(content) };
 }
 
 /** Every id the save refers to must be in the game, and the game's own ids must all be in the save. */

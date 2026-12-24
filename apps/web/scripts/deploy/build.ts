@@ -17,6 +17,20 @@ export function siteMediaStep(have: { data: boolean; art: boolean }, exec: Runne
   return exec('npx', ['tsx', 'apps/web/scripts/site-media.ts'], env ? { env } : {});
 }
 
+/** Where the editor's view build writes (apps/editor/vite.config.ts). */
+const DESIGN_VIEW = `${REPO}apps/editor/dist-view`;
+
+/**
+ * The editor's view-only build of games/`game` (Plan 37), copied to `out`/design. The build itself refuses games/unity, a missing game and
+ * one whose game.yaml doesn't say `public: true`.
+ */
+export function designStep(game: string, out: string, exec: Runner = run, view = DESIGN_VIEW): boolean {
+  // (a production bundle whatever the shell's NODE_ENV: the editor's config sets it too)
+  if (exec('npm', ['run', 'editor:build'], { env: { AU_EDITOR_GAME: game, VITE_EDITOR_VIEW: '1', NODE_ENV: 'production' } }) !== 0) return false;
+  cpSync(view, `${out}/design`, { recursive: true });
+  return true;
+}
+
 /** What build() needs from the machine; the tests stand in for each. */
 export interface BuildDeps {
   exec: Runner;
@@ -24,6 +38,8 @@ export interface BuildDeps {
   /** Whether games/unity/gate.yaml (the gate's parameters, `npm run gate:init`) is here. */
   gateYaml: boolean;
   out: string;
+  /** Where the editor's view build writes, for the design step (AU_DESIGN_GAME). */
+  designDir: string;
 }
 
 export function build(deps: Partial<BuildDeps> = {}): boolean {
@@ -57,6 +73,9 @@ export function build(deps: Partial<BuildDeps> = {}): boolean {
   for (const f of ['_headers', '404.html', '_redirects', '_routes.json']) {
     if (existsSync(`${DEPLOY_FILES}/${f}`)) cpSync(`${DEPLOY_FILES}/${f}`, `${out}/${f}`);
   }
+  // (the scene editor, view only, at /design: only when AU_DESIGN_GAME names the game to show)
+  const design = process.env.AU_DESIGN_GAME;
+  if (design && !designStep(design, out, exec, deps.designDir)) return false;
   console.log(`\ndeploy:build: ${out}`);
   return true;
 }

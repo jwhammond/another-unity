@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The backup commands, with the process runner injected. Nothing here prints a secret: only target names (local, r2).
 import { dirname } from 'node:path';
-import { planBackup, planTargets, type Env } from './plan';
+import { planBackup, planTargets, type Env, type GameDirs } from './plan';
 
 export type Runner = (cmd: string, args: string[], env: Env) => number;
-export type Io = { run: Runner; mkdir: (dir: string) => void; log: (line: string) => void };
+export type Io = {
+  run: Runner;
+  mkdir: (dir: string) => void;
+  log: (line: string) => void;
+  /** Lists the repo's games/ folder (planBackup's `games`); without it no game's media is backed up. */
+  games?: (repoDir: string) => GameDirs;
+};
 
 const USAGE = 'usage: backup [--with-runs] | --check | --restore <dir> [--target local|r2]';
 
@@ -27,7 +33,7 @@ export function runBackup(argv: string[], env: Env, io: Io, repoDir?: string): n
 
   // (a check or a restore needs only the targets and the password; a backup needs the paths it reads too)
   const plan = check || restoreDir ? { ...planTargets(env), paths: [], excludes: [], bundles: [] }
-    : planBackup(env, { withRuns: argv.includes('--with-runs') }, repoDir);
+    : planBackup(env, { withRuns: argv.includes('--with-runs') }, repoDir, io.games?.(repoDir ?? process.cwd()));
   if (plan.missing.length > 0 || plan.targets.length === 0) {
     io.log('backup: not set up; missing:');
     for (const m of plan.missing) io.log(`  ${m}`);

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SITE_PAGES } from '../../src/swRules';
 import type { Manifest } from '../../src/swRules';
@@ -74,6 +76,23 @@ describe('deploy checks: the rest', () => {
     expect(checkHeadersFile('/*\n  X: 1\n')).toEqual([]);
     expect(fails(checkHeadersFile(Array.from({ length: 101 }, (_, i) => `/p${i}\n  X: 1`).join('\n')))).toHaveLength(1);
     expect(fails(checkHeadersFile(`/*\n  X: ${'a'.repeat(2000)}`))).toHaveLength(1);
+  });
+  it("the deploy's _headers is within the limits, and gives /design (the editor's view build) its own cache rules and policy", () => {
+    const text = readFileSync(fileURLToPath(new URL('../../deploy/_headers', import.meta.url)), 'utf8');
+    expect(checkHeadersFile(text)).toEqual([]);
+    /** Each rule's headers, by its path. */
+    const rules = new Map<string, string[]>();
+    let path = '';
+    for (const line of text.split('\n')) {
+      if (/^\S/.test(line) && !line.startsWith('#')) rules.set(path = line.trim(), []);
+      else if (/^\s+\S/.test(line) && !line.trim().startsWith('#')) rules.get(path)?.push(line.trim());
+    }
+    for (const page of ['/design/', '/design/index.html']) expect(rules.get(page), page).toContain('Cache-Control: no-cache');
+    expect(rules.get('/design/assets/*')).toContain('Cache-Control: public, max-age=31536000, immutable');
+    const csp = rules.get('/design/*')?.find(h => h.startsWith('Content-Security-Policy: '));
+    // (the editor's own scripts only: no other origin, and nothing the game's policy has for its gate or its renderer)
+    expect(csp).toMatch(/default-src 'none';.*script-src 'self';/);
+    expect(csp).not.toMatch(/https:|blob:|unsafe-eval/);
   });
   it('summarizes totals, largest and types', () => {
     const r = summarize([f('a.js', 5), f('b.opus', 50), f('c.opus', 20)], 2);

@@ -4,8 +4,16 @@ node_modules/
 /tools/play/fixtures/demo/models/
 /tools/play/fixtures/demo/audio/
 /apps/web/dist/
+/apps/editor/dist/
+/apps/editor/dist-view/
 /apps/web/test-results/
 /apps/web/playwright-report/
+/apps/editor/test-results/
+/apps/editor/playwright-report/
+# made and removed by the editor's e2e (apps/editor/e2e/setup.ts)
+/games/e2e-*/
+# made and removed by the view build's test (apps/editor/scripts/viewBuild.test.ts)
+/games/view-test-*/
 __pycache__/
 
 # secrets and local settings (the Jellyfin key lives outside the repo; this is a net)
