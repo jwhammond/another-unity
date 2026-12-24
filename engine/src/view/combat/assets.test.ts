@@ -111,6 +111,10 @@ describe('loadBattleAssets (M8 spec §8, Plan 24 Task 5)', () => {
     // (every geometry, material and texture made, freed)
     expect(made.freed.size).toBe(made.geometries + made.materials + made.textures.length);
     expect(set.models.size + set.sprites.size).toBe(0);
+    // (the original art set's sheets all texel for texel: Plan 36)
+    const sharp = await loadBattleAssets(combat, { ...list, sharp: true }, assets, loaders);
+    expect([...sharp.sprites.values()].every(s => s.texture.minFilter === NearestFilter && s.texture.magFilter === NearestFilter)).toBe(true);
+    sharp.dispose();
   });
 
   it('lists what the game lacks or fails to load, and loads the rest', async () => {

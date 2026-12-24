@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Mesh, MeshBasicMaterial, type PlaneGeometry, Texture, Vector3 } from 'three';
+import { Mesh, MeshBasicMaterial, NearestFilter, type PlaneGeometry, Texture, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { ArtLoaders, CardArt } from './art';
 import { animsToLoad, areaViewport, loadShipPlate, plateCamera, pointerInViewport } from './shipPlate';
@@ -38,6 +38,32 @@ describe('plateCamera', () => {
 });
 
 describe('loadShipPlate', () => {
+  it('a sharp plate is nearest', async () => {
+    const made: Texture[] = [];
+    await loadShipPlate(plate, loaders(made), { sharp: true });
+    const t = made[0]!;
+    expect([t.magFilter, t.minFilter, t.generateMipmaps]).toEqual([NearestFilter, NearestFilter, false]);
+    // (without it, the repainted plate's mip chain)
+    const smooth: Texture[] = [];
+    await loadShipPlate(plate, loaders(smooth));
+    expect([smooth[0]!.magFilter, smooth[0]!.generateMipmaps]).not.toEqual([NearestFilter, false]);
+  });
+
+  it("a sharp plate's window is nearest too: its alpha, and the picture drawn into it (the viewscreen's caller)", async () => {
+    const made: Texture[] = [];
+    const set = await loadShipPlate({ ...plate, window: 'window.webp', areas: { window: [59, 69, 521, 240] } }, loaders(made), { sharp: true });
+    const alpha = made[1]!;
+    const target = new Texture();
+    set.setWindow(target);
+    expect([alpha.magFilter, alpha.minFilter, target.magFilter, target.minFilter]).toEqual([NearestFilter, NearestFilter, NearestFilter, NearestFilter]);
+    // (without it, both are blended as before)
+    const smooth: Texture[] = [];
+    const repainted = await loadShipPlate({ ...plate, window: 'window.webp', areas: { window: [59, 69, 521, 240] } }, loaders(smooth));
+    const picture = new Texture();
+    repainted.setWindow(picture);
+    expect([smooth[1]!.magFilter, picture.magFilter]).not.toContain(NearestFilter);
+  });
+
   it('a card with pixelHeight 282 and anchor [0.5,1] at (240,365) spans y 83..365 and is centred on x 240, within 0.5 px', async () => {
     const set = await loadShipPlate(plate, loaders());
     await set.placeCards([{ key: 'picard', art: card(), at: [240, 365], depth: 0 }]);

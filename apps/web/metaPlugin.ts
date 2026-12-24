@@ -3,7 +3,7 @@ import type { Plugin } from 'vite';
 import { pagePath, robotsTxt, sitemapXml, withPageMeta } from './src/site/pageMeta';
 
 /**
- * Each page's title, description, canonical address and link-preview tags, written into its HTML (src/site/pageMeta.ts), and the site's
+ * Each page's title, description, icons, canonical address and link-preview tags, written into its HTML (src/site/pageMeta.ts), and the site's
  * robots.txt and sitemap.xml beside them. In the dev server too, so a page looks the same there.
  */
 export function pageMeta(): Plugin {

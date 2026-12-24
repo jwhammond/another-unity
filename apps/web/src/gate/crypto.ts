@@ -2,7 +2,7 @@
 // The CD gate's cryptography: a key from the CD's own bytes, and the sealed-file format. WebCrypto only
 // (globalThis.crypto.subtle), so the page, the service worker and Node all run this same code.
 
-export type GateErrorCode = 'not-sealed' | 'wrong-key' | 'wrong-files' | 'missing-file' | 'no-cue' | 'no-bin' | 'unreadable';
+export type GateErrorCode = 'not-sealed' | 'wrong-key' | 'wrong-files' | 'missing-file' | 'no-cue' | 'no-bin' | 'unreadable' | 'unsupported-zip';
 
 export class GateError extends Error {
   readonly code: GateErrorCode;

@@ -200,6 +200,22 @@ const WINDOW_SCALE = 4;
 // (3: the upscaler leaves a pale dotted rim on the frame's inner curve, a pixel or two beyond the key colour; the picture covers it)
 const WINDOW_GROW = 3;
 
+/**
+ * R15: the viewscreen's window cut from the decoded original, `at` a seed inside it: its mask, the box the layer covers (the window's box
+ * grown by WINDOW_GROW, in original pixels: what art.ship.viewscreen.areas.window records) and the layer, the window's alpha grown `grow`
+ * original pixels over that box at `scale` times. The repainted plate's is 4x grown WINDOW_GROW (over the upscaler's rim); the original set's
+ * (Plan 36) is 1x grown 0, so the view covers the key colour exactly and none of the original's frame.
+ */
+export function windowCut(original: Rgba, at: [number, number], scale = WINDOW_SCALE, grow = WINDOW_GROW): { mask: Uint8Array; box: Rect; layer: Rgba } {
+  const found = windowMask(original, at);
+  const [bx, by, bw, bh] = found.bbox;
+  const x0 = Math.max(0, bx - WINDOW_GROW);
+  const y0 = Math.max(0, by - WINDOW_GROW);
+  const box: Rect = [x0, y0, Math.min(original.width, bx + bw + WINDOW_GROW) - x0, Math.min(original.height, by + bh + WINDOW_GROW) - y0];
+  const alpha = windowAlpha(found.mask, original.width, original.height, scale, grow);
+  return { mask: found.mask, box, layer: crop(alpha, [box[0] * scale, box[1] * scale, box[2] * scale, box[3] * scale]) };
+}
+
 export const SHIP_STATIONS = ['bridge', 'viewscreen', 'transporter', 'astrogation', 'computer'] as const;
 
 /**
@@ -275,6 +291,15 @@ async function writeCrew(
   return crew;
 }
 
+/** A crew strip's entry in its card's `anims`, its file at `image`. */
+export function crewStripEntry(image: string, a: BridgeStrip): Record<string, unknown> {
+  const round4 = (v: number): number => Math.round(v * 10000) / 10000;
+  return {
+    image, frames: a.frames, ...(a.columns < a.frames ? { columns: a.columns } : {}), scale: a.scale, cell: a.cell,
+    anchor: [round4(a.anchor[0]), round4(a.anchor[1])], delays: a.delays, loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}),
+  };
+}
+
 /**
  * A crew member's animation strips (bridgeStrips): art/ship/crew/<file>.<anim>.webp, and each one as art.cards[<station>.<object>].anims[<anim>]
  * with its own `scale` (1: the cells are the sprite's own pixels; 4: upscaled). The card's still and every other key stay as they were.
@@ -289,7 +314,6 @@ export async function publishCrewStrips(
   const doc = parseDocument(await readFile(path, 'utf8').catch(() => ''));
   const files: string[] = [];
   const work = await mkdtemp(join(tmpdir(), 'crew-strip-'));
-  const round4 = (v: number): number => Math.round(v * 10000) / 10000;
   try {
     await mkdir(join(gameDir, 'art', 'ship', 'crew'), { recursive: true });
     for (const c of crew) {
@@ -300,10 +324,7 @@ export async function publishCrewStrips(
         const image = `art/ship/crew/${stem}.${index}.webp`;
         await (encode ?? ((from, out) => toWebp(from, out, { quality: 95, alpha: true })))(png, join(gameDir, image));
         files.push(image);
-        doc.setIn(['art', 'cards', `${station}.${c.object}`, 'anims', String(index)], {
-          image, frames: a.frames, ...(a.columns < a.frames ? { columns: a.columns } : {}), scale: a.scale, cell: a.cell,
-          anchor: [round4(a.anchor[0]), round4(a.anchor[1])], delays: a.delays, loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}),
-        });
+        doc.setIn(['art', 'cards', `${station}.${c.object}`, 'anims', String(index)], crewStripEntry(image, a));
       }
     }
   } finally {
@@ -361,17 +382,17 @@ export async function publishShipPlate(
   let blackWindow: ((img: Rgba) => Rgba) | undefined;
   if (station === 'viewscreen') {
     const original = deps.original!;
-    const found = windowMask(original, recipe.window!.at);
+    const cut = windowCut(original, recipe.window!.at);
     blackWindow = img => {
       const out: Rgba = { width: img.width, height: img.height, data: new Uint8Array(img.data) };
-      for (let i = 0; i < found.mask.length; i++) if (found.mask[i]) out.data.set([0, 0, 0, 255], i * 4);
+      for (let i = 0; i < cut.mask.length; i++) if (cut.mask[i]) out.data.set([0, 0, 0, 255], i * 4);
       return out;
     };
     const plateImg = decodePng(pngBytes);
     const s = plateImg.width / original.width;
     for (let y = 0; y < plateImg.height; y++) {
       for (let x = 0; x < plateImg.width; x++) {
-        if (found.mask[Math.floor(y / s) * original.width + Math.floor(x / s)]) plateImg.data.set([0, 0, 0, 255], (y * plateImg.width + x) * 4);
+        if (cut.mask[Math.floor(y / s) * original.width + Math.floor(x / s)]) plateImg.data.set([0, 0, 0, 255], (y * plateImg.width + x) * 4);
       }
     }
     // (beside the run's plate, which stays as it was)
@@ -379,15 +400,10 @@ export async function publishShipPlate(
     pngBytes = encodePng(plateImg);
     await writeFile(source, pngBytes);
     // the layer covers the window's box grown by the pixels the alpha grows
-    const [bx, by, bw, bh] = found.bbox;
-    const x0 = Math.max(0, bx - WINDOW_GROW);
-    const y0 = Math.max(0, by - WINDOW_GROW);
-    const box: Rect = [x0, y0, Math.min(original.width, bx + bw + WINDOW_GROW) - x0, Math.min(original.height, by + bh + WINDOW_GROW) - y0];
-    const alpha = windowAlpha(found.mask, original.width, original.height, WINDOW_SCALE, WINDOW_GROW);
     const layer = join(run.dir, 'window.png');
-    await writeFile(layer, encodePng(crop(alpha, [box[0] * WINDOW_SCALE, box[1] * WINDOW_SCALE, box[2] * WINDOW_SCALE, box[3] * WINDOW_SCALE])));
+    await writeFile(layer, encodePng(cut.layer));
     await (deps.encode ?? ((png, out) => toWebp(png, out, { quality: QUALITY, alpha: true })))(layer, windowTmp);
-    window = { rel: `${rel}/window.webp`, box };
+    window = { rel: `${rel}/window.webp`, box: cut.box };
   }
   const refuse = async (why: string): Promise<never> => {
     await rm(tmp, { force: true });

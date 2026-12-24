@@ -17,6 +17,8 @@ export interface BattleAssetList {
   art?: string[];
   /** The art's share of the set's bytes (default ART_BUDGET). */
   artBudget?: number;
+  /** The original art set (Plan 36): the original's sheets are drawn texel for texel, as hard pixels. */
+  sharp?: boolean;
 }
 
 /**
@@ -224,8 +226,8 @@ export async function loadBattleAssets(combat: CombatData, list: BattleAssetList
       // sheets are drawn texel for texel, as showWarp blits them (graphics.cpp:474-478), so Nearest: review I1.)
       texture.generateMipmaps = false;
       const warp = WARP_SPRITES.some(w => w.file === file);
-      texture.minFilter = warp ? NearestFilter : LinearFilter;
-      if (warp) texture.magFilter = NearestFilter;
+      texture.minFilter = warp || list.sharp ? NearestFilter : LinearFilter;
+      if (warp || list.sharp) texture.magFilter = NearestFilter;
       owned.push(texture);
       const { image: _image, ...layout } = sheet;
       sprites.set(file, { ...layout, texture });

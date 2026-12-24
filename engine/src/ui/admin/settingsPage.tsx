@@ -3,13 +3,13 @@ import { useEffect, useRef, useState, type MutableRef } from 'preact/hooks';
 import { BATTLE_SPEEDS, COMBAT_DIFFICULTIES, type CombatDifficulty } from '../../sim/combat/assists';
 import type { AstroFonts } from '../../view/bitmapText';
 import { BINDABLE_ACTIONS } from '../../view/combat/bindings';
-import { barSegments, levelFromBar, type CombatOptions, type Settings } from '../../web/settings';
+import { artWord, barSegments, levelFromBar, nextArt, type CombatOptions, type Settings } from '../../web/settings';
 import type { SettingsPort } from '../../web/settingsPort';
 import type { AdminArt, AdminTab } from '../faces';
 import { exportSave } from '../saves';
 import type { SavesPort } from '../savesPort';
 import type { UiStore } from '../store';
-import { at, BitmapWords, CANT_SAVE, Control, INK, KEYS_FONT, LIT, SEGMENTS, W, within, type Rect } from './parts';
+import { ART_NEXT_START, at, BitmapWords, CANT_SAVE, Control, INK, KEYS_FONT, LIT, SEGMENTS, W, within, type Rect } from './parts';
 import { ACTION_NAMES, keyName, keyRowName, useRebinding } from './rebinding';
 
 export { KEY_NAMES, keyName } from './rebinding';
@@ -78,7 +78,9 @@ export interface SettingsPageProps {
   /** The game's fonts, when published: the words in the console's font 2 (and the key list in the F1 screen's font 0). */
   fonts: AstroFonts | null;
   /** The console's own ways: a change (its refusal said on the strip), a bar with its beep, and an import that closes the console. */
-  set(change: Partial<Settings>): void;
+  set(change: Partial<Settings>): 'reloading' | 'later' | void;
+  /** ART offers ORIGINAL: the game has the original's pictures. */
+  originalArt?: boolean;
   setBar(bar: Bar, level: number): void;
   /** The console's message strip (null: its page's own words again). */
   say(text: string | null): void;
@@ -92,19 +94,27 @@ export interface SettingsPageProps {
   feedback?: () => void;
 }
 
-export function SettingsPage({ settings, saves, store, art, fonts, set, setBar, say, grab, run, feedback }: SettingsPageProps) {
+export function SettingsPage({ settings, saves, store, art, fonts, originalArt = false, set, setBar, say, grab, run, feedback }: SettingsPageProps) {
   const [tab, setTab] = useState<Tab>('game');
   const picker = useRef<HTMLInputElement>(null);
   const now = settings.get();
   const beep = () => settings.sound('beep7');
   /** The action waiting for its key (a row pressed): the next key is taken for it (rebinding.ts, shared with Tactical's F1 screen). */
   const { pending, wait } = useRebinding({ settings, set, say, grab, beep });
+  /** The words a change kept for the next start are on the strip (a cycle's `kept`): cleared at the next press that isn't kept, and at a tab change. */
+  const keptSaid = useRef(false);
+  /** The page is gone: a reload that stays, answering late, says nothing on another page. */
+  const gone = useRef(false);
   // (leaving the page or the tab gives the wait up, and its message)
-  useEffect(() => () => say(null), []);
+  useEffect(() => () => { gone.current = true; say(null); }, []);
+  const sayKept = (text: string | null) => {
+    keptSaid.current = text !== null;
+    say(text);
+  };
   /** A cell or a cycle box pressed: the original's toggle sound (TEXT's, DIFFICULTY's). */
   const choose = (change: Partial<Settings>) => {
     settings.sound('softbop');
-    set(change);
+    return set(change);
   };
 
   /** Words at the screen's left, a setting's name. */
@@ -135,10 +145,17 @@ export function SettingsPage({ settings, saves, store, art, fonts, set, setBar, 
     });
   };
   /** The original's cycle box (the F1 screen's Detail): the chosen value, the next one at a press. */
-  const cycle = (name: string, i: number, word: string, change: () => Partial<Settings>) => {
+  const cycle = (name: string, i: number, word: string, change: () => Partial<Settings>, kept?: string) => {
     const r: Rect = [CELLS_X, rowY(i), CELLS_W, ROW_H];
     return (
-      <Control key={name} name={`${name} ${word}`} r={r} kind="cell" on label={fonts ? undefined : word} data={{ 'data-setting': name.toLowerCase() }} onClick={() => choose(change())}>
+      <Control key={name} name={`${name} ${word}`} r={r} kind="cell" on label={fonts ? undefined : word} data={{ 'data-setting': name.toLowerCase() }} onClick={() => {
+        const answer = choose(change());
+        if (!kept) return;
+        // (`kept`: what to say when the change waits for the next start, at once or when a reload stays; another answer takes it away)
+        if (answer === 'later') sayKept(kept);
+        else if (keptSaid.current) sayKept(null);
+        if (answer === 'reloading') void settings.reloaded?.().then(going => { if (!going && !gone.current) sayKept(kept); });
+      }}>
         {words(word, r, r, true)}
       </Control>
     );
@@ -181,6 +198,7 @@ export function SettingsPage({ settings, saves, store, art, fonts, set, setBar, 
           <Control key={t.tab} name={t.name} r={r} kind="cap" on={on} label={plain || fonts ? undefined : t.name} data={{ 'aria-pressed': String(on) }} onClick={() => {
             beep();
             if (pending !== null) wait(null);
+            if (keptSaid.current) sayKept(null);
             setTab(t.tab);
           }}>
             {plain && lit
@@ -222,10 +240,12 @@ export function SettingsPage({ settings, saves, store, art, fonts, set, setBar, 
                 : <i key={j} class="au-admin-seg" style={within(MASTER, masterSeg(j))} data-seg={on ? 'on' : 'off'} />;
             })}
           </div>
-          {onOff('ART', 1, now.art, art => ({ art }))}
+          {label('ART', 1)}
+          {/* (ORIGINAL is never claimed where the game has no original set, whatever is kept) */}
+          {cycle('ART', 1, artWord(originalArt ? now : { ...now, artSet: 'repainted' }), () => nextArt(now, originalArt), ART_NEXT_START)}
           {onOff('HOTSPOT LABELS', 2, now.hotspots, hotspots => ({ hotspots }))}
           {onOff('MOVIES', 3, now.movies, movies => ({ movies }))}
-          {onOff('3D SOUND', 4, now.threeD, threeD => ({ threeD }))}
+          {onOff('CRT FILTER', 4, now.crt, crt => ({ crt }))}
           {/* (the remake's: a report to the developer, on the row left free above the actions) */}
           {feedback && pill('SEND FEEDBACK', [62 + Math.round((296 - FEEDBACK_W) / 2), rowY(5), FEEDBACK_W, PILL_H], feedback)}
           {actions.map(a => {
@@ -263,6 +283,7 @@ export function SettingsPage({ settings, saves, store, art, fonts, set, setBar, 
           {cycle('BATTLE DIFFICULTY', 4, BATTLE_DIFFICULTY_WORDS[now.assists.difficulty], () => ({ assists: { ...now.assists, difficulty: next(COMBAT_DIFFICULTIES, now.assists.difficulty) } }))}
           {label('BATTLE SPEED', 5)}
           {cells('BATTLE SPEED', 5, BATTLE_SPEEDS.map(speed => ({ value: speed, word: `${speed}X` })), now.assists.speed, speed => ({ assists: { ...now.assists, speed } }))}
+          {onOff('3D SOUND', 6, now.threeD, threeD => ({ threeD }))}
         </>
       )}
 

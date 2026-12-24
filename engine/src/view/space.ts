@@ -4,7 +4,7 @@ import {
   LineSegments, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, PerspectiveCamera, PlaneGeometry, Points,
   PointsMaterial, RepeatWrapping, RGBAFormat, Scene, SphereGeometry, SRGBColorSpace, UnsignedByteType, type Texture,
 } from 'three';
-import type { ArtLoaders } from './art';
+import { sharpen, type ArtLoaders } from './art';
 import { layerFrame, type LayerStrip } from './layerAnim';
 
 /** What the viewscreen shows (R7, unity.cpp:604): the sim's pick, as the ship port reports it. */
@@ -71,7 +71,8 @@ const STARS = 500;
 const STREAKS = 160;
 const STREAK_DEPTH = 60;
 
-export function createSpaceView(seed: number, loaders: ArtLoaders, warn: (message: string) => void = () => {}): SpaceView {
+/** `sharp`: the original art set (Plan 36), whose stills and sheets are drawn as hard pixels. */
+export function createSpaceView(seed: number, loaders: ArtLoaders, warn: (message: string) => void = () => {}, opts: { sharp?: boolean } = {}): SpaceView {
   const rand = rng(seed);
   const scene = new Scene();
   scene.background = new Color(0x000000);
@@ -293,6 +294,7 @@ export function createSpaceView(seed: number, loaders: ArtLoaders, warn: (messag
       show('space');
       const prepare = (t: Texture): Texture => {
         t.colorSpace = SRGBColorSpace;
+        if (opts.sharp) return sharpen(t);
         t.magFilter = LinearFilter;
         t.minFilter = LinearFilter;
         t.generateMipmaps = false;

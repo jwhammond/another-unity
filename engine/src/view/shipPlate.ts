@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace, type Texture } from 'three';
 import { CardPlayer } from './actors';
-import type { ArtLoaders, CardAnim, CardArt, Rect, ShipArt } from './art';
+import { sharpen, type ArtLoaders, type CardAnim, type CardArt, type Rect, type ShipArt } from './art';
 import { BeamRun, dissolveLevel, dissolveTick, setDissolve, type BeamTarget, type SparkleFrame } from './beam';
 import { applyLook, placeShadow, setCell, shadowMesh, type CardLook, type CardShadow, type LookUniforms } from './cardLook';
 import type { PresentationClock } from './timeline';
@@ -149,12 +149,16 @@ const flat = (map: Texture, transparent: boolean): MeshBasicMaterial =>
  * A station's plate as a scene (R14): the repainted background as a 640x480 quad, the window layer over it and the cards over
  * that, all in the original's pixels. The camera is `plateCamera()`.
  */
-export async function loadShipPlate(art: Extract<ShipArt, { kind: 'plate' }>, loaders: ArtLoaders): Promise<ShipPlate> {
+export async function loadShipPlate(art: Extract<ShipArt, { kind: 'plate' }>, loaders: ArtLoaders, opts: { sharp?: boolean } = {}): Promise<ShipPlate> {
   const plateTexture = await loaders.texture(art.plate, true);
   plateTexture.colorSpace = SRGBColorSpace;
-  plateTexture.generateMipmaps = true;
-  plateTexture.minFilter = LinearMipmapLinearFilter;
-  plateTexture.magFilter = LinearFilter;
+  // (the original set's plate (Plan 36), sharp: its own 640x480 pixels, scaled up as hard squares)
+  if (opts.sharp) sharpen(plateTexture);
+  else {
+    plateTexture.generateMipmaps = true;
+    plateTexture.minFilter = LinearMipmapLinearFilter;
+    plateTexture.magFilter = LinearFilter;
+  }
   const scene = new Scene();
   const camera = plateCamera();
   const plate = new Mesh(new PlaneGeometry(PLATE_W, PLATE_H), new MeshBasicMaterial({ map: plateTexture, depthTest: false, depthWrite: false }));
@@ -169,6 +173,8 @@ export async function loadShipPlate(art: Extract<ShipArt, { kind: 'plate' }>, lo
   let windowAlpha: Texture | null = null;
   if (art.window !== undefined) {
     windowAlpha = await loaders.texture(art.window, false);
+    // (the original set's window edge is the original's, a hard one)
+    if (opts.sharp) sharpen(windowAlpha);
     owned.push(windowAlpha);
   }
   const ownRect = art.areas.window as [number, number, number, number] | undefined;
@@ -283,13 +289,11 @@ export async function loadShipPlate(art: Extract<ShipArt, { kind: 'plate' }>, lo
     scene.add(mesh);
   };
 
-  const CARD_SCALE = 4;
   function applyFrame(p: Placed): void {
     if (!p.play) return;
     const f = p.play.player.frame();
     if (!f) return;
-    const k = p.play.anims[f.anim]?.scale ?? CARD_SCALE;
-    const [w, h] = [(f.cell[0] / k) * p.play.scale, (f.cell[1] / k) * p.play.scale];
+    const [w, h] = [(f.cell[0] / f.scale) * p.play.scale, (f.cell[1] / f.scale) * p.play.scale];
     layout(p.mesh, p.play.at, w, h, f.anchor);
     // (each animation is its own strip, so its own texture)
     const texture = p.play.textures.get(f.anim);
@@ -427,6 +431,9 @@ export async function loadShipPlate(art: Extract<ShipArt, { kind: 'plate' }>, lo
       }
     },
     setWindow: texture => {
+      // (the picture drawn into the window, a target the size of the window's box on the screen, is never blended either: the original
+      // set's caller is drawn as hard pixels into it, and a half-pixel offset of the box would smooth all of them)
+      if (opts.sharp && texture) sharpen(texture);
       windowTarget = texture;
       syncWindow();
     },

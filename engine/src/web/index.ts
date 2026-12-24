@@ -22,6 +22,7 @@ export * from '../ui/skipClick';
 export * from '../view/browserPresenter';
 export * from '../ui/useStore';
 export * from '../ui/app';
+export * from '../ui/artButton';
 export * from '../ui/saves';
 export * from '../ui/savesPort';
 export * from './session';
@@ -37,3 +38,7 @@ export * from '../dev/trace';
 // (the overlay itself is its own entry, '@another-unity/engine/dev/overlay', so the app can load it only for ?dev)
 export type { DevPort } from '../dev/overlay';
 export * from './feedback';
+// (the stored settings, which the app reads before the session starts, to load the chosen art set, and the title's Art button writes: Plan 36)
+export { readSettings, startingArtSet, withArtChoice, writeSettings, type ArtSet, type Settings } from './settings';
+export { pageStorage } from './settingsPort';
+export { artSetParam, ORIGINAL_PRESENTATION, originalArtText, startingArt, withArtSet, withOriginalArt } from '../view/originalArt';

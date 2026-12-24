@@ -11,11 +11,16 @@ import './importScreen.css';
 /** The message for files that aren't the CD: it says what was given, not what was wanted (spec §4.5). */
 export const WRONG_FILES = "These don't look like the A Final Unity CD.";
 const MISSING = "This folder doesn't have the CD's files.";
+const MISSING_IN_ZIP = "This .zip doesn't have the CD's files.";
 const NO_CUE = 'Choose the .cue file with the .bin.';
 const NO_BIN = 'Choose the .bin file with the .cue.';
 const NO_WORKER = "This browser can't play the protected game. The demo still plays.";
 const PRIVATE = 'Your files stay on this device. Nothing is uploaded.';
 const UNREAD = "The files couldn't be read. Try choosing them again.";
+/** A zip this browser can't open (encrypted, another compression, or no deflate-raw here): unzipped, its files will do. */
+export const UNSUPPORTED_ZIP = "This browser can't open this .zip. Unzip it on a computer and choose the CD's folder, or use an .iso of the CD.";
+/** An example of a .zip of the CD's files: the Internet Archive's copy (the user's choice, Plan 36 Task 11). */
+const ARCHIVE_COPY = 'https://archive.org/details/msdos_Star_Trek_The_Next_Generation_-_A_Final_Unity_1995';
 
 /** What the player needs to know before choosing: which disc, what the check reads, and when they'll be asked again (afu-blurb.md says the same). */
 export const NOTES = [
@@ -36,12 +41,14 @@ export interface ImportScreenProps {
 
 type State = { at: 'idle' } | { at: 'checking'; percent: number } | { at: 'failed'; message: string } | { at: 'done' };
 
-function messageFor(err: unknown): string {
+/** `src` is the source the files were read as, if they got that far. */
+function messageFor(err: unknown, src?: CdSource): string {
   if (!(err instanceof GateError)) return UNREAD;
   switch (err.code) {
-    case 'missing-file': return MISSING;
+    case 'missing-file': return src?.zip ? MISSING_IN_ZIP : MISSING;
     case 'no-cue': return NO_CUE;
     case 'no-bin': return NO_BIN;
+    case 'unsupported-zip': return UNSUPPORTED_ZIP;
     // (not a disc image at all, or one of another disc: either way, not the CD)
     case 'wrong-files': case 'unreadable': case 'not-sealed': case 'wrong-key': return WRONG_FILES;
   }
@@ -107,13 +114,14 @@ export function ImportScreen({ params, check, onUnlocked, workerSupported }: Imp
     if (files.length === 0 || disabled) return;
     setGiven(givenName(files));
     setState({ at: 'checking', percent: 0 });
+    let src: CdSource | undefined;
     try {
-      const src = await sourceFromFiles(files);
+      src = await sourceFromFiles(files);
       const key = await unlock(counted(src, total, part => setState({ at: 'checking', percent: Math.floor(part * 100) })), params, check);
       setState({ at: 'done' });
       onUnlocked(key);
     } catch (err) {
-      setState({ at: 'failed', message: messageFor(err) });
+      setState({ at: 'failed', message: messageFor(err, src) });
     }
   }
 
@@ -145,8 +153,12 @@ export function ImportScreen({ params, check, onUnlocked, workerSupported }: Imp
         <h1 id="au-gate-title" class="au-gate-title">Your game CD</h1>
         <p class="au-gate-lead">
           {coarse
-            ? 'The game plays from your own copy. Choose a disc image of the CD: an .iso, or a .bin with its .cue.'
-            : "The game plays from your own copy. Choose the CD's folder (the CD drive itself will do) or a disc image of it, or drop either here."}
+            ? 'The game plays from your own copy.'
+            : "The game plays from your own copy: the CD's folder (the CD drive itself will do) or a disc image of it, picked or dropped here."}
+        </p>
+        <p class="au-gate-lead" data-gate="forms">
+          Choose a disc image of the CD: an .iso, a .bin with its .cue, or a .zip of the CD's files (for example, the copy on
+          the <a href={ARCHIVE_COPY} target="_blank" rel="noopener">Internet Archive</a>).
         </p>
         <ul class="au-gate-notes">{NOTES.map(n => <li key={n}>{n}</li>)}</ul>
         <div class="au-gate-choices">
@@ -159,7 +171,7 @@ export function ImportScreen({ params, check, onUnlocked, workerSupported }: Imp
           )}
           <label class={`au-gate-choice${disabled ? ' au-gate-off' : ''}`}>
             Choose a disc image
-            <input type="file" data-gate="image" accept=".iso,.bin,.cue" multiple disabled={disabled} onChange={picked} />
+            <input type="file" data-gate="image" accept=".iso,.bin,.cue,.zip" multiple disabled={disabled} onChange={picked} />
           </label>
         </div>
         {state.at === 'checking' && (

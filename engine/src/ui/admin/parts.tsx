@@ -37,6 +37,8 @@ export const ADMIN_FONT = 2;
 
 /** The strip's words for a SAVE or EXPORT refused while the game is busy (a line being said, an action) with no reason of its own. */
 export const CANT_SAVE = 'The game cannot be saved just now';
+/** The strip's words when a change of ART is kept but cannot be shown yet (Plan 36). */
+export const ART_NEXT_START = 'ART CHANGES WHEN THE GAME NEXT STARTS';
 /** The small font of the original's F1 options screen's key list (help.cpp: font 0, tactical_hooks_ui.md §8), for the KEYS tab's table. */
 export const KEYS_FONT = 0;
 export type Rgb = readonly [number, number, number];

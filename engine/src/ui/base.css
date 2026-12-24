@@ -25,6 +25,7 @@ body { display: flex; align-items: center; justify-content: center; }
 #game { --au-u: clamp(10px, calc(min(100vw, 133.333vh) / 40), 20px); position: relative; width: min(100vw, 133.333vh); height: min(75vw, 100vh); }
 /* (a drag in the room is the game's, not the page's scroll) */
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#game[data-art-set='original'] #view { image-rendering: pixelated; }
 #labels, #ui { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .au-hotspot { position: absolute; box-sizing: border-box; border: 1px solid var(--au-accent, #ffcc66); background: rgba(255, 204, 102, 0.08); color: var(--au-text, #fff); font-size: 11px; line-height: 1.2; padding: 0 3px; overflow: hidden; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .au-nametag { position: absolute; left: 0; top: 0; padding: 1px 6px; border-radius: 8px; font-size: 12px; white-space: nowrap; background: var(--au-panel); }
@@ -139,7 +140,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 /* Portraits and icons (art publish-kit): pixel art, drawn with hard edges. A button that has one shows nothing else; its name is its aria-label and its tooltip. */
 .au-face { display: block; flex: none; image-rendering: crisp-edges; image-rendering: pixelated; -webkit-user-drag: none; user-select: none; }
-.au-portrait { width: calc(var(--au-u) * 2.6); height: calc(var(--au-u) * 2.6); }
+.au-portrait { width: calc(var(--au-u) * 2.6); height: calc(var(--au-u) * 2.6); object-fit: contain; }
 .au-icon { height: calc(var(--au-u) * 2.2); width: auto; }
 .au-bar button.au-has-face { padding: 2px; min-width: 0; min-height: 0; line-height: 0; }
 /* the frame shows round the picture: dark, lit when it is the one selected or held; a disabled or incapacitated member is grey */
@@ -190,3 +191,33 @@ body::before { content: ''; position: fixed; inset: 0; z-index: 40; background: 
 body.theatre::before { opacity: 0.92; }
 body.theatre .au-dialog.au-movie { z-index: 41; }
 @media (prefers-reduced-motion: reduce) { body::before { transition: none; } }
+
+/* the CRT filter (crt.tsx), over the whole frame and the movie dialog (41): from the top, scanlines (a row of the original's, its
+   lower half dark), an aperture mask of 3 device pixels, and a vignette. It never takes the pointer. */
+.au-crt {
+  position: absolute; inset: 0; pointer-events: none; z-index: 42;
+  background-image:
+    linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.22) 50%),
+    linear-gradient(to right, rgba(255, 0, 0, 0.05) 0 33.333%, rgba(0, 255, 0, 0.05) 33.333% 66.667%, rgba(0, 0, 255, 0.05) 66.667%),
+    radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.35) 100%);
+  background-size: 100% calc(100% / var(--au-crt-rows)), calc(3px / var(--au-dpr, 1)) 100%, 100% 100%;
+}
+
+/* the play page's ART pill (artButton.tsx), in the HUD's colours: fixed to the page, outside the frame where there is room (the
+   letterbox under it, else the foot of the pillarbox beside it), else at the page's top right, clear of the bars along the frame's
+   foot. Only the button takes the pointer; the note beside it is words only. Above the CRT filter (42): it is the page's, not the game's */
+.au-artpill { position: fixed; z-index: 43; pointer-events: none; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+.au-artpill[data-place='side'] { left: auto; transform: none; right: max(8px, env(safe-area-inset-right)); }
+.au-artpill[data-place='corner'] { left: auto; transform: none; bottom: auto; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+/* (under the HUD's fullscreen button, where a touch device shows it at the frame's top right: index.html .au-fs-hud) */
+html.au-touch.au-can-fullscreen:not(.au-fullscreen) .au-artpill[data-place='corner'] { top: max(48px, env(safe-area-inset-top)); }
+/* (hidden there while the battle's console is up: its Full view control is at the frame's top right. Hidden, not taken out, so it keeps
+   the box its place is measured by, and takes neither the pointer nor the focus) */
+body:has(#game .au-console) .au-artpill[data-place='corner'] { visibility: hidden; }
+.au-artpill button { display: block; pointer-events: auto; font: 12px/1.2 var(--au-pixel); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; color: var(--au-ink); background: var(--au-window); border: 2px solid; border-color: var(--au-frame-light) var(--au-frame-dark) var(--au-frame-dark) var(--au-frame-light); border-radius: 99px; padding: 5px 14px; box-shadow: 0 0 0 1px #000; cursor: pointer; }
+.au-artpill button:hover:not(:disabled), .au-artpill button:focus-visible { color: var(--au-ink-hi); background: #1a2444; outline: 2px solid var(--au-ink-hi); outline-offset: 1px; }
+/* (above the pill, centred on it, wrapped to a short width: a narrow window's letterbox has no room beside it) */
+.au-artpill-note { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 14em; font: 11px/1.3 var(--au-pixel); letter-spacing: 0.08em; text-align: center; color: var(--au-ink-hi); text-shadow: 0 0 3px #000, 0 0 3px #000; }
+/* (at the page's right edge, it lines up with the pill's right end instead: above it in the pillarbox, below it in the corner) */
+.au-artpill[data-place='side'] .au-artpill-note, .au-artpill[data-place='corner'] .au-artpill-note { left: auto; right: 0; transform: none; text-align: right; }
+.au-artpill[data-place='corner'] .au-artpill-note { bottom: auto; top: calc(100% + 6px); }

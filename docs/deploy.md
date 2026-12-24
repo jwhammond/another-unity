@@ -119,6 +119,10 @@ With Plan 35 (the CD gate, the build of 9 Nov 2026): 12,880 files, 438.1 MiB, of
 5 smoke tests, 5 gate tests (the CD folder unlocks in well under a second; a sealed movie is answered `206` to its Range), then the
 login simulation. The gate's e2e found that the worker had never installed on Pages: it asked for the site's pages by their
 `index.html` names, which Pages answers with a redirect to the folder, and a redirected answer is never cached. It now asks for the folder.
+With Plan 36 (the original art set, `deploy:build` of 23 Dec 2026, not deployed): 14,108 files, 457.3 MiB, under the 18,000 the check
+warns at. The original set is 1,175 of them (25 MiB of lossless WebP, all sealed), each listed once in `au-manifest.json`'s new
+`original` list; 3,133 `.webp`, 10,265 `.opus`. The largest file is still `content-*.pack` (12.6 MiB), then the 6.3 MiB movie.
+`checks passed.`
 
 ### Checking a phone with `?perf`
 

@@ -3,10 +3,11 @@ import '@another-unity/engine/ui/base.css';
 import '@another-unity/engine/ui/ship/ship.css';
 import '@another-unity/engine/ui/admin/admin.css';
 import { ending, SaveError } from '@another-unity/engine';
-import { arrivalMovie, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, Mixer, SaveSlots, Session, ShipPanel, textureLedger, WakeLockKeeper } from '@another-unity/engine/web';
+import { arrivalMovie, ArtButton, artSetParam, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, Mixer, pageStorage, readSettings, SaveSlots, Session, ShipPanel, startingArt, startingArtSet, textureLedger, WakeLockKeeper, withArtChoice, writeSettings } from '@another-unity/engine/web';
 import { h, render, type ComponentChildren } from 'preact';
 import { SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
 import { bindContextLoss } from './contextLoss';
+import { reloadAfterFlush, reloadWhenWritten } from './reloadAfterSave';
 import { devGate, perfOverlayAsked } from './devGate';
 import { lowMemoryDevice, pixelRatioFor } from './device';
 import { MissionSelect } from './missionSelect';
@@ -30,6 +31,17 @@ const missions = dev && params.has('missions');
 
 // (index.html's loading screen, started by boot.ts: each real step of the start tells it, and it fades out when the game is up)
 const loading = bindLoading();
+
+/** How long a lost context's reload waits for the game to be written down. */
+const CONTEXT_FLUSH_MS = 3000;
+
+/** The page again, for another art set: without ?artset=, which would choose this load's set again (Plan 36). */
+function reloadForArtSet(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('artset');
+  if (url.href === location.href) location.reload();
+  else location.replace(url.href);
+}
 
 async function main(): Promise<void> {
   const frame = document.querySelector<HTMLElement>('#game');
@@ -60,7 +72,16 @@ async function main(): Promise<void> {
   // (the package's files are counted as they come, and the bar creeps between them, so a long wait never looks frozen)
   const stopCounting = trackStep(loading, 'Loading game data');
   // (a 403 from a sealed file: the worker lost the key, so back to the import screen)
-  const pkg = await (flow ? flow.loadUnlocked(load) : load()).finally(stopCounting);
+  const loaded = await (flow ? flow.loadUnlocked(load) : load()).finally(stopCounting);
+  // (the art set, ?artset= for this load or else the player's, with the art on (Plan 36): ORIGINAL puts presentation.original.yaml over
+  // the art, where the game has it and it reads, else the repainted art loads; one that doesn't read offers no ORIGINAL)
+  const artSetOverride = artSetParam(params.get('artset'));
+  // (?art=0 or ?art=1: for this load only, over the settings record's, Plan 32)
+  const artOff = params.has('art') ? params.get('art') === '0' : undefined;
+  const { pkg, artSet, originalArt } = startingArt(loaded, startingArtSet(readSettings(pageStorage()), artSetOverride, artOff));
+  // (in ORIGINAL the canvas itself is shown with hard pixels: its drawing buffer is a whole number of pixels and the frame seldom is, so
+  // the browser stretches it by a fraction of a pixel, which smooths every picture on it unless told not to: base.css)
+  frame.dataset.artSet = artSet;
   loading.begin('Starting the display');
 
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -102,6 +123,8 @@ async function main(): Promise<void> {
   // (the player's game, written down by the autosave the last time the page was hidden: not for the dev tools or a test)
   const autosaving = saves !== null && autosaveEnabled(location.search, navigator.webdriver === true) && startAt === null && shipStart === null && !missions;
   const resume = autosaving ? await saves.get(AUTOSAVE_SLOT).catch(() => undefined) : undefined;
+  // (made once the game is up, below; the art set's reload writes it down first)
+  let autosave: Autosave | null = null;
   const parts: Parameters<typeof Session.start>[1] = {
     difficulty: difficulty === null ? undefined : Number(difficulty),
     devShip: shipTriggers,
@@ -140,8 +163,14 @@ async function main(): Promise<void> {
     labels,
     // (the boxes drawn in and the pointer's mapping are in the renderer's pixels, capped at 2 on a low-memory device)
     pixelRatio: () => renderer.getPixelRatio(),
-    // (?art=0 or ?art=1: for this load only, over the settings record's, Plan 32)
-    artOff: params.has('art') ? params.get('art') === '0' : undefined,
+    artOff,
+    // (the art set: ?artset= for this load only, written back only by an ART press; the set loaded; whether ORIGINAL can be loaded)
+    ...(artSetOverride !== undefined ? { artSetOverride } : {}),
+    artSet,
+    originalArt,
+    // (choosing another set reloads into Continue, as a lost context does: only with an autosave to continue from, and only once the game
+    // is written down; otherwise the page stays and the set waits for the next start)
+    reload: autosaving ? () => reloadWhenWritten(autosave, reloadForArtSet) : undefined,
     panelOff: params.get('panel') === '0',
     ship3d: devParam && params.has('ship3d'),
     // (tactical fights the combat sim, but for ?dev&combat=dialog: Plan 31 R7)
@@ -219,6 +248,17 @@ async function main(): Promise<void> {
   loading.resumable = resumed;
   // (the save menu's slots, to load from here too; the autosave is Continue's)
   loading.saved = (await saves?.list().catch(() => []) ?? []).filter(m => m.slot !== AUTOSAVE_SLOT).map(m => ({ slot: m.slot, label: m.label }));
+  // (the title's Art, where the game has the original's pictures: the set loaded, and a press keeps the other and starts the page
+  // again. Nothing has been played yet, so there is no autosave to write first)
+  loading.art = originalArt ? {
+    word: artSet === 'original' ? 'ORIGINAL' : 'REPAINTED',
+    next: () => {
+      const storage = pageStorage();
+      const now = readSettings(storage);
+      writeSettings(storage, { ...now, ...withArtChoice(now, { art: true, artSet: artSet === 'original' ? 'repainted' : 'original' }) });
+      reloadForArtSet();
+    },
+  } : undefined;
   loading.done();
   // (the same press asks, on a touch device, for fullscreen and the landscape lock, which need a gesture)
   const choice = await loading.waitForStart(() => {
@@ -231,6 +271,9 @@ async function main(): Promise<void> {
   }
   // (a new game on the ship opens with its movies, before the loop runs: nothing else happens until they end or are skipped)
   session.beginOpening();
+  // (the page's own ART pill, at its foot, from here on (the title had its own): only for a game with the original's pictures)
+  const settings = session.uiPort().settings;
+  if (originalArt && settings) render(h(ArtButton, { settings, store: session.store, loaded: artSet, frame }), document.body.appendChild(document.createElement('div')));
   if (startAt !== null) {
     session.loop.start();
     void session.playIntro(false);
@@ -275,13 +318,13 @@ async function main(): Promise<void> {
   // (the screen stays on while the game is played, and comes back on when the tab does)
   new WakeLockKeeper().acquire();
   // (written down as the page is hidden or goes, at each screen and every minute: a phone may kill the tab, and Continue picks it up)
-  const autosave = autosaving ? new Autosave(session, { onError: err => console.warn('autosave:', err) }) : null;
+  autosave = autosaving ? new Autosave(session, { onError: err => console.warn('autosave:', err) }) : null;
   autosave?.start();
   // (a lost WebGL context: the game is written down, and the art uploads again when the context returns; if it doesn't, a reload into Continue)
   bindContextLoss(canvas, {
-    lost: () => { console.warn('The WebGL context was lost.'); autosave?.flush(); },
+    lost: () => { console.warn('The WebGL context was lost.'); void autosave?.flush(); },
     restored: () => { console.warn('The WebGL context was restored.'); session.store.bump(); },
-    giveUp: () => { autosave?.flush(); setTimeout(() => location.reload(), 300); },
+    giveUp: () => { void reloadAfterFlush(autosave, () => location.reload(), CONTEXT_FLUSH_MS); },
   });
   // (a timed battle: ?dev&perf=<scenario>, run by `npm run perf`: Plan 31 R4)
   const perfBattle = dev ? Number(params.get('perf')) : 0;

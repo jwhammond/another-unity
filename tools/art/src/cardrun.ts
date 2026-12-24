@@ -17,8 +17,8 @@ import type { CardRecipe } from './recipe';
 import { refFile } from './refs';
 import { checkPins, choiceFor } from './run';
 import { modelsFor } from './select';
-import { canonicalAnim, FIRE_ANIMS, SHADOW_COLOURS, USED_ANIMS, usedBodies, type SpriteJson } from './sprites';
-import { mouthOver } from './strips';
+import { canonicalAnim, FIRE_ANIMS, SHADOW_COLOURS, USED_ANIMS, usedBodies, type AnimBody, type SpriteJson } from './sprites';
+import { mouthOver, overlayFrame } from './strips';
 
 const sha = (b: Uint8Array | string): string => createHash('sha256').update(b).digest('hex');
 
@@ -137,33 +137,45 @@ export function stripOf(frames: Rgba[], cell: [number, number], columns: number)
   return strip;
 }
 
+/**
+ * The roots `makeStrips` plays for animation `anim`'s frames: the animation itself, or every used one where it has none alone (a speech animation's frames are its
+ * talk animation's, drawn with the mouths: only a run from the talk root has them).
+ */
+function stripRoots(sprite: SpriteJson, anim: number): readonly number[] {
+  const own = usedBodies(sprite, [anim]).bodies.get(anim);
+  return own && own.frames.length > 0 ? [anim] : USED_ANIMS;
+}
+
+/** Animation `anim`'s frames as `makeStrips` packs them (from `stripRoots`). Throws where it has none. */
+export function stripBody(sprite: SpriteJson, anim: number): AnimBody {
+  const body = usedBodies(sprite, stripRoots(sprite, anim)).bodies.get(anim);
+  if (!body || body.frames.length === 0) throw new Error(`animation ${anim} has no frames`);
+  return body;
+}
+
+/**
+ * The sprite's own pixels of each frame of animation `anim` (canonical), in the order it plays them, from the images export: what `upscaledAnim` gives the
+ * upscaler, a speech frame's mouth drawn on, with its dithered foot shadow (only the upscaled copy has that taken out).
+ */
+export function spriteFrames(imagesDir: string, sprite: SpriteJson, anim: number): Rgba[] {
+  const read = (png: string): Rgba => decodePng(new Uint8Array(readFileSync(join(imagesDir, png))));
+  return stripBody(sprite, anim).frames.map(f => (f.overlay ? overlayFrame(read(f.png), read(f.overlay.png), f.overlay.x, f.overlay.y) : read(f.png)));
+}
+
 /** The upscaled-only animation (R8's strips), from the frame cache `art strips` fills (or made now, through the upscaler). */
 export async function upscaledAnim(deps: CardDeps, recipe: CardRecipe, sprite: SpriteJson, anim: number): Promise<{ made: MadeAnim; alias: Map<number, number>; pixelHeight: number }> {
   const choice = choiceFor(recipe, deps.models);
   const frames = join(deps.cache.work, 'cards', recipe.object, 'frames');
   mkdirSync(frames, { recursive: true });
-  const strips = await makeStrips(deps.generator, modelsFor(deps.models, choice), sprite, async png => new Uint8Array(readFileSync(join(deps.imagesDir, png))), {
+  const result = await makeStrips(deps.generator, modelsFor(deps.models, choice), sprite, async png => new Uint8Array(readFileSync(join(deps.imagesDir, png))), {
     shadowColours: SHADOW_COLOURS,
-    roots: [anim],
+    roots: stripRoots(sprite, anim),
     cached: {
       get: async key => (existsSync(join(frames, `${key}.png`)) ? new Uint8Array(readFileSync(join(frames, `${key}.png`))) : null),
       put: async (key, png) => writeFileSync(join(frames, `${key}.png`), png),
     },
   });
-  let made = strips.anims.get(anim);
-  let result = strips;
-  if (!made) {
-    // (a speech animation's frames are its talk animation's, drawn with the mouths: only a run from the talk root has them)
-    result = await makeStrips(deps.generator, modelsFor(deps.models, choice), sprite, async png => new Uint8Array(readFileSync(join(deps.imagesDir, png))), {
-      shadowColours: SHADOW_COLOURS,
-      roots: USED_ANIMS,
-      cached: {
-        get: async key => (existsSync(join(frames, `${key}.png`)) ? new Uint8Array(readFileSync(join(frames, `${key}.png`))) : null),
-        put: async (key, png) => writeFileSync(join(frames, `${key}.png`), png),
-      },
-    });
-    made = result.anims.get(anim);
-  }
+  const made = result.anims.get(anim);
   if (!made) throw new Error(`${recipe.id}: animation ${anim} has no frames`);
   return { made, alias: result.alias, pixelHeight: result.pixelHeight };
 }

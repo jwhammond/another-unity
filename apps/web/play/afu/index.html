@@ -10,8 +10,6 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>Another Unity</title>
-    <!-- (no favicon request, whose 404 would be a console error in the smoke test) -->
-    <link rel="icon" href="data:," />
     <style>
       /* the loading screen: in the page before any script, so a slow start is never blank (loading.ts drives it).
          Rounded elbows, pill segments and numeric labels in the palette of a starship's panels; CSS only, no images or fonts. */
@@ -89,6 +87,10 @@
       .lc-files { display: none; font: inherit; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--lav); background: transparent; border: 1px solid var(--lav); border-radius: 99px; padding: 5px 22px; cursor: pointer; }
       .lc-files:hover, .lc-files:focus-visible { background: var(--lav); color: var(--ink); outline: 2px solid var(--sky); outline-offset: 2px; }
       #loading.au-loading-ready.au-loading-files .lc-files, #loading.au-loading-failed.au-loading-files .lc-files { display: inline-block; }
+      /* the art set, where the game has the original's pictures (loading.ts LoadingProgress.art): the one loaded; a press keeps the other and starts again */
+      .lc-art { display: none; font: inherit; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--blue); background: transparent; border: 1px solid var(--blue); border-radius: 99px; padding: 5px 22px; cursor: pointer; }
+      .lc-art:hover, .lc-art:focus-visible { background: var(--blue); color: var(--ink); outline: 2px solid var(--peach); outline-offset: 2px; }
+      #loading.au-loading-ready.au-loading-art .lc-art { display: inline-block; }
       #loading.au-loading-ready .lc-barwrap, #loading.au-loading-ready .lc-reads { opacity: 0.7; }
       #loading.au-loading-ready .lc-scan, #loading.au-loading-ready .lc-pulse { display: none; }
       /* a failure: the message in red, the rest quiet */
@@ -155,6 +157,7 @@
         <button type="button" class="lc-new">New game</button>
         <button type="button" class="lc-load" aria-expanded="false">Load game</button>
         <div class="lc-slots" role="group" aria-label="Saved games"></div>
+        <button type="button" class="lc-art">Art</button>
         <button type="button" class="lc-files">Game files…</button>
         <button type="button" class="au-fs" aria-label="Fullscreen, landscape">Landscape</button>
       </div>

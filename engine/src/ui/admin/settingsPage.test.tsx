@@ -10,18 +10,24 @@ import type { AdminArt } from '../faces';
 import type { SavesPort } from '../savesPort';
 import { UiStore } from '../store';
 import { AdminConsole } from './adminConsole';
+import type { FeedbackPort } from '../../web/feedback';
+import { ART_NEXT_START } from './parts';
 import { KEY_NAMES, keyName } from './settingsPage';
 
 /** Made-up ports that record what the console asks of them. */
-function ports(over: { settings?: Partial<Settings>; importFails?: string } = {}) {
+function ports(over: { settings?: Partial<Settings>; importFails?: string; originalArt?: boolean; kept?: 'later'; answers?: ('reloading' | 'later' | undefined)[]; reloaded?: () => Promise<boolean> } = {}) {
   const store = new UiStore();
   store.set({ panel: 'admin' });
   let now: Settings = { ...structuredClone(DEFAULT_SETTINGS as Settings), ...over.settings };
   const sounds: [ConsoleSound, number | undefined][] = [];
   const calls: string[] = [];
+  const sets: Partial<Settings>[] = [];
   const settings: SettingsPort = {
     get: () => structuredClone(now),
-    set: change => { now = { ...now, ...change }; },
+    // (`answers`, one per set, in turn; then `kept`)
+    set: change => { sets.push(change); now = { ...now, ...change }; return over.answers?.length ? over.answers.shift() : over.kept; },
+    reloaded: over.reloaded,
+    originalArt: over.originalArt,
     canChangeDifficulty: () => true,
     adminOpen: () => store.state.panel === 'admin',
     openAdmin: () => { store.set({ panel: 'admin' }); return true; },
@@ -43,7 +49,7 @@ function ports(over: { settings?: Partial<Settings>; importFails?: string } = {}
       calls.push(`import ${text}`);
     },
   };
-  return { store, settings, saves, sounds, calls, now: () => now };
+  return { store, settings, saves, sounds, calls, sets, now: () => now };
 }
 
 const settleUi = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -79,26 +85,112 @@ async function press(root: HTMLElement, name: string) {
 const key = (k: string, target: EventTarget = document.activeElement ?? window) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
 
 describe('SettingsPage', () => {
-  it('3D SOUND toggles in the GAME tab, drawn as the other ON/OFF rows', async () => {
+  /** The top of a control or a name, in rows of the settings' table (row 0 at 90 of the console's 478, 22 apart). */
+  const rowOf = (el: HTMLElement) => Math.round(((parseFloat(el.style.top) / 100) * 478 - 90) / 22);
+  const message = (root: HTMLElement) => root.querySelector('.au-admin-message')!.textContent;
+
+  it('GAME rows: MASTER, ART, HOTSPOT LABELS, MOVIES, CRT FILTER', async () => {
+    const root = await settingsPage(ports());
+    const names = [...root.querySelectorAll<HTMLElement>('.au-admin-setname')];
+    expect(names.map(e => [e.textContent, rowOf(e)])).toEqual([['MASTER', 0], ['ART', 1], ['HOTSPOT LABELS', 2], ['MOVIES', 3], ['CRT FILTER', 4]]);
+  });
+
+  it('SEND FEEDBACK stays on row 5', async () => {
+    const p = ports();
+    const root = document.body.appendChild(document.createElement('div'));
+    mounted.push(root);
+    const feedback = { check: async () => true, send: async () => {} } as unknown as FeedbackPort;
+    act(() => render(<AdminConsole settings={p.settings} saves={p.saves} store={p.store} measure={t => t.length * 8} feedback={feedback} />, root));
+    await settleUi();
+    await press(root, 'SETTINGS');
+    expect(rowOf(named(root, 'SEND FEEDBACK')!)).toBe(5);
+  });
+
+  it('the ART cycle box shows the state and steps it', async () => {
+    const p = ports({ settings: { art: true, artSet: 'repainted' }, originalArt: true });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    expect([p.sets, p.sounds.map(s => s[0])]).toEqual([[{ art: true, artSet: 'original' }], ['softbop']]);
+    expect(message(root)).not.toBe(ART_NEXT_START);
+    await press(root, 'ART ORIGINAL');
+    await press(root, 'ART OFF');
+    expect([p.now().art, p.now().artSet]).toEqual([true, 'repainted']);
+    expect(named(root, 'ART REPAINTED')).not.toBeNull();
+  });
+
+  it('ORIGINAL is skipped when the game has none', async () => {
+    const p = ports({ settings: { art: true, artSet: 'repainted' } });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    expect(p.sets).toEqual([{ art: false, artSet: 'repainted' }]);
+    expect(named(root, 'ART OFF')).not.toBeNull();
+  });
+
+  it('a kept ORIGINAL is not claimed when the game has none', async () => {
+    const root = await settingsPage(ports({ settings: { art: true, artSet: 'original' } }));
+    expect(named(root, 'ART REPAINTED')).not.toBeNull();
+    expect(named(root, 'ART ORIGINAL')).toBeNull();
+  });
+
+  it('a kept change says so', async () => {
+    const p = ports({ originalArt: true, kept: 'later' });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    expect(message(root)).toBe(ART_NEXT_START);
+  });
+
+  it('a reload that stays says the change is kept', async () => {
+    let answer: (going: boolean) => void = () => {};
+    const p = ports({ originalArt: true, answers: ['reloading'], reloaded: () => new Promise<boolean>(resolve => { answer = resolve; }) });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    expect(message(root)).not.toBe(ART_NEXT_START);
+    answer(false);
+    await settleUi();
+    expect(message(root)).toBe(ART_NEXT_START);
+  });
+
+  it('a reload that goes says nothing', async () => {
+    const p = ports({ originalArt: true, answers: ['reloading'], reloaded: async () => true });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    await settleUi();
+    expect(message(root)).not.toBe(ART_NEXT_START);
+  });
+
+  it('the kept-change words go at the next ART press that isn\'t kept, and at a tab change', async () => {
+    const p = ports({ settings: { art: true, artSet: 'repainted' }, originalArt: true, answers: ['later', undefined, 'later'] });
+    const root = await settingsPage(p);
+    await press(root, 'ART REPAINTED');
+    expect(message(root)).toBe(ART_NEXT_START);
+    // (back to the set loaded: nothing waits now)
+    await press(root, 'ART ORIGINAL');
+    expect(message(root)).not.toBe(ART_NEXT_START);
+    await press(root, 'ART OFF');
+    expect(message(root)).toBe(ART_NEXT_START);
+    await press(root, 'COMBAT');
+    expect(message(root)).not.toBe(ART_NEXT_START);
+  });
+
+  it('CRT FILTER is an OFF/ON row', async () => {
     const p = ports();
     const root = await settingsPage(p);
-    expect([named(root, '3D SOUND OFF')!.getAttribute('aria-pressed'), named(root, '3D SOUND ON')!.getAttribute('aria-pressed')]).toEqual(['false', 'true']);
+    expect(named(root, 'CRT FILTER OFF')!.getAttribute('aria-pressed')).toBe('true');
+    await press(root, 'CRT FILTER ON');
+    expect([p.sets, p.sounds.map(s => s[0])]).toEqual([[{ crt: true }], ['softbop']]);
+    expect(named(root, 'CRT FILTER ON')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('3D SOUND is on the COMBAT page, row 6', async () => {
+    const p = ports();
+    const root = await settingsPage(p);
+    expect(named(root, '3D SOUND ON')).toBeNull();
+    await press(root, 'COMBAT');
+    p.sounds.length = 0;
+    expect([rowOf(named(root, '3D SOUND OFF')!), rowOf(named(root, '3D SOUND ON')!)]).toEqual([6, 6]);
+    expect(named(root, '3D SOUND ON')!.getAttribute('aria-pressed')).toBe('true');
     await press(root, '3D SOUND OFF');
     expect([p.now().threeD, p.sounds.map(s => s[0])]).toEqual([false, ['softbop']]);
-    expect(named(root, '3D SOUND OFF')!.getAttribute('aria-pressed')).toBe('true');
-    await press(root, '3D SOUND ON');
-    expect(p.now().threeD).toBe(true);
-    // (the row after MOVIES: its name at the left, OFF and ON in the same cells, a row (22 px of 478) lower)
-    const names = [...root.querySelectorAll<HTMLElement>('.au-admin-setname')].map(e => e.textContent);
-    expect(names.slice(names.indexOf('MOVIES'), names.indexOf('MOVIES') + 2)).toEqual(['MOVIES', '3D SOUND']);
-    for (const word of ['OFF', 'ON']) {
-      const movies = named(root, `MOVIES ${word}`)!, threeD = named(root, `3D SOUND ${word}`)!;
-      expect([threeD.className, threeD.style.left, threeD.style.width, threeD.style.height]).toEqual([movies.className, movies.style.left, movies.style.width, movies.style.height]);
-      expect(parseFloat(threeD.style.top) - parseFloat(movies.style.top)).toBeCloseTo((22 / 478) * 100, 6);
-    }
-    // (not on the other tabs)
-    await press(root, 'COMBAT');
-    expect(named(root, '3D SOUND ON')).toBeNull();
   });
 
   it('each control sets its field', async () => {
@@ -107,20 +199,18 @@ describe('SettingsPage', () => {
     expect(root.querySelector('.au-admin-console')!.getAttribute('data-page')).toBe('settings');
     // GAME is the first tab
     expect(named(root, 'GAME')!.getAttribute('aria-pressed')).toBe('true');
-    await press(root, 'ART OFF');
+    await press(root, 'ART REPAINTED');
     await press(root, 'HOTSPOT LABELS ON');
     await press(root, 'MOVIES OFF');
     expect([p.now().art, p.now().hotspots, p.now().movies]).toEqual([false, true, false]);
-    expect(named(root, 'ART OFF')!.getAttribute('aria-pressed')).toBe('true');
-    expect(named(root, 'ART ON')!.getAttribute('aria-pressed')).toBe('false');
     expect(p.sounds.map(s => s[0])).toEqual(['softbop', 'softbop', 'softbop']);
-    await press(root, 'ART ON');
+    await press(root, 'ART OFF');
     expect(p.now().art).toBe(true);
 
     p.sounds.length = 0;
     await press(root, 'COMBAT');
     expect(p.sounds).toEqual([['beep7', undefined]]);
-    expect(named(root, 'ART ON')).toBeNull();
+    expect(named(root, 'ART REPAINTED')).toBeNull();
     await press(root, 'STARS OFF');
     await press(root, 'RESOLUTION 2X');
     await press(root, 'RADAR OFF');
@@ -400,7 +490,7 @@ describe('SettingsPage', () => {
       expect(console.contains(document.activeElement)).toBe(true);
       visited.add((document.activeElement as HTMLElement).getAttribute('aria-label') ?? '');
     }
-    for (const name of ['GAME', 'COMBAT', 'KEYS', 'MASTER', 'ART ON', 'IMPORT', 'EXPORT', 'LOG']) expect(visited).toContain(name);
+    for (const name of ['GAME', 'COMBAT', 'KEYS', 'MASTER', 'ART REPAINTED', 'IMPORT', 'EXPORT', 'LOG']) expect(visited).toContain(name);
   });
 
   it('draws the tab words from the console\'s own pictures, the chosen tab lit', async () => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { CanvasTexture, LinearFilter, SRGBColorSpace, Texture, TextureLoader, type Object3D } from 'three';
+import { CanvasTexture, LinearFilter, NearestFilter, SRGBColorSpace, Texture, TextureLoader, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AssetIndex } from './assets';
 import type { PresentationConfig } from './package';
@@ -293,6 +293,33 @@ export function leanLoaders(base: ArtLoaders): ArtLoaders {
         texture.minFilter = LinearFilter;
       }
       return texture;
+    },
+  };
+}
+
+/** A texture drawn texel for texel, each of the original's pixels a hard square however far it is scaled up: no blending, no mip chain. */
+export function sharpen(texture: Texture): Texture {
+  texture.magFilter = NearestFilter;
+  texture.minFilter = NearestFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
+/**
+ * Loaders for the original art set (Plan 36): its 640x480 pixels are scaled up on the screen, so every colour texture (plates, masks,
+ * cards, strips, a streamed layer's surface) is sharpened. Depth and normal maps are data, sampled as they are.
+ */
+export function pixelLoaders(base: ArtLoaders): ArtLoaders {
+  return {
+    ...base,
+    texture: async (url, color) => {
+      const texture = await base.texture(url, color);
+      return color ? sharpen(texture) : texture;
+    },
+    surface: (width, height, name) => {
+      const surface = (base.surface ?? canvasSurface)(width, height, name);
+      sharpen(surface.texture);
+      return surface;
     },
   };
 }

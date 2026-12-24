@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Mesh, OrthographicCamera } from 'three';
+import { LinearFilter, Mesh, type MeshBasicMaterial, NearestFilter, OrthographicCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { newMapCamera } from '../sim/astroCamera';
 import { NOWHERE } from '../sim/ship';
@@ -29,6 +29,16 @@ describe('createAstroScene', () => {
     map.update(input(), 0);
     // (laid out all the same: a test can read what is on the map)
     expect(map.layout().entries).toHaveLength(1);
+  });
+
+  it('shows the map as hard pixels with sharp (the original art set, Plan 36), smooth without', () => {
+    const canvas = () => ({ width: 1, height: 1, getContext: () => null }) as unknown as HTMLCanvasElement;
+    const filters = (sharp: boolean) => {
+      const plane = createAstroScene({ makeCanvas: canvas, sharp }).scene.children.find(c => c instanceof Mesh) as Mesh<never, MeshBasicMaterial>;
+      return [plane.material.map!.magFilter, plane.material.map!.minFilter, plane.material.map!.generateMipmaps];
+    };
+    expect(filters(true)).toEqual([NearestFilter, NearestFilter, false]);
+    expect(filters(false)).toEqual([LinearFilter, LinearFilter, false]);
   });
 
   it('maps points between normalized device coordinates and the original\'s pixels, for the window\'s own aspect and a wider or taller one', () => {

@@ -207,4 +207,23 @@ describe('ActorView with an animated card', () => {
     a.setPixelMetres(0.02);
     expect(a.card!.scale.y).toBeCloseTo(3.4);
   });
+
+  it('an animated card\'s size honours its scale', () => {
+    // (the same cell at scale 1, the original set's own pixels (Plan 36), and with none, 4x)
+    const sized = (over: Partial<CardAnim>) => {
+      const a = new ActorView('picard', 0xffffff, null);
+      const strip = new Texture({ width: 400, height: 680 } as unknown as HTMLImageElement);
+      const player = new CardPlayer({ anims: { 27: anim(2, { cell: [200, 680], anchor: [0.5, 0.9], ...over }) } }, () => 0);
+      player.set({ kind: 'stand', dir: 6 });
+      a.setCard({ ...card(1), pixelHeight: 168, player, strip: () => strip });
+      a.setPixelMetres(0.01);
+      a.updateCard();
+      return [a.card!.scale.x, a.card!.scale.y];
+    };
+    const [w4, h4] = sized({});
+    const [w1, h1] = sized({ scale: 1 });
+    expect(w1).toBeCloseTo(4 * w4!);
+    expect(h1).toBeCloseTo(4 * h4!);
+    expect(h4).toBeCloseTo(1.7);
+  });
 });

@@ -133,6 +133,44 @@ describe('Autosave', () => {
     expect(errors).toHaveLength(1);
   });
 
+  it('flush answers whether the game was written: false for a write that failed or was refused', async () => {
+    const p = page();
+    const ok = new Autosave(target(), { env: p.env });
+    await expect(ok.flush()).resolves.toBe(true);
+    const busy = new Autosave(target({ canAutosave: false }), { env: p.env });
+    await expect(busy.flush()).resolves.toBe(false);
+    const errors: unknown[] = [];
+    const broken = new Autosave({ canAutosave: true, whereabouts: 'a', autosave: () => Promise.reject(new Error('full')) }, { env: p.env, onError: e => errors.push(e) });
+    await expect(broken.flush()).resolves.toBe(false);
+    expect(errors).toHaveLength(1);
+    const declined = new Autosave({ canAutosave: true, whereabouts: 'a', autosave: async () => false }, { env: p.env });
+    await expect(declined.flush()).resolves.toBe(false);
+  });
+
+  it('flush waits for a write already under way, then writes the game as it is now', async () => {
+    const p = page();
+    const releases: ((done: boolean) => void)[] = [];
+    const slow: AutosaveTarget = { canAutosave: true, whereabouts: 'a', autosave: () => new Promise<boolean>(resolve => { releases.push(resolve); }) };
+    const a = new Autosave(slow, { env: p.env });
+    a.start();
+    p.tickTimers();
+    expect(releases).toHaveLength(1);
+    let answer: boolean | undefined;
+    void a.flush().then(v => { answer = v; });
+    await settle();
+    // (the earlier write is still going: nothing more yet, and no answer)
+    expect(releases).toHaveLength(1);
+    expect(answer).toBeUndefined();
+    releases[0]!(true);
+    await settle();
+    expect(releases).toHaveLength(2);
+    expect(answer).toBeUndefined();
+    releases[1]!(true);
+    await settle();
+    expect(answer).toBe(true);
+    expect(a.writes).toBe(2);
+  });
+
   it('takes its listeners and timer off when stopped', () => {
     const p = page();
     const a = new Autosave(target(), { env: p.env });

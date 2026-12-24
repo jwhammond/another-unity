@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Minimal disc writers for the tests: an ISO 9660 image and a BIN/CUE of the same files, built from made-up bytes.
+// Minimal disc writers for the tests: an ISO 9660 image, a BIN/CUE of the same files, and a zip, built from made-up bytes.
+import { deflateRawSync } from 'node:zlib';
+
 const SECTOR = 2048;
 
 const ascii = (s: string): Uint8Array => Uint8Array.from(s, c => c.charCodeAt(0));
@@ -111,4 +113,102 @@ export function fakeFiles(map: Record<string, Uint8Array>, folder = 'cd'): File[
     Object.defineProperty(f, 'webkitRelativePath', { value: `${folder}/${path}` });
     return f;
   });
+}
+
+export interface ZipEntryIn {
+  /** The entry's path in the zip, `/` separated. */
+  name: string;
+  data: Uint8Array;
+  /** 0 stored (the default), 8 deflated, or any other number for an entry the reader must refuse. */
+  method?: number;
+  /** General-purpose flags (bit 0: encrypted). */
+  flags?: number;
+}
+
+/**
+ * A zip of `entries`, central directory last. Deflated data is Node's raw deflate. With `zip64`, the end record's fields are all
+ * 0xFFFF/0xFFFFFFFF and the real values are in a ZIP64 end record, and each central entry's sizes and offset are in its ZIP64 extra field.
+ */
+export function makeZip(entries: ZipEntryIn[], { zip64 = false } = {}): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let at = 0;
+  const push = (b: Uint8Array): void => { parts.push(b); at += b.length; };
+  for (const e of entries) {
+    const method = e.method ?? 0;
+    const body = method === 8 ? new Uint8Array(deflateRawSync(e.data)) : e.data;
+    const name = ascii(e.name);
+    const local = new Uint8Array(30 + name.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, zip64 ? 45 : 20, true);
+    lv.setUint16(6, e.flags ?? 0, true);
+    lv.setUint16(8, method, true);
+    lv.setUint32(18, body.length, true);
+    lv.setUint32(22, e.data.length, true);
+    lv.setUint16(26, name.length, true);
+    local.set(name, 30);
+    const localAt = at;
+    push(local);
+    push(body);
+    const extra = zip64 ? new Uint8Array(28) : new Uint8Array(0);
+    if (zip64) {
+      const xv = new DataView(extra.buffer);
+      xv.setUint16(0, 0x0001, true);
+      xv.setUint16(2, 24, true);
+      xv.setBigUint64(4, BigInt(e.data.length), true);
+      xv.setBigUint64(12, BigInt(body.length), true);
+      xv.setBigUint64(20, BigInt(localAt), true);
+    }
+    const c = new Uint8Array(46 + name.length + extra.length);
+    const cv = new DataView(c.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, zip64 ? 45 : 20, true);
+    cv.setUint16(6, zip64 ? 45 : 20, true);
+    cv.setUint16(8, e.flags ?? 0, true);
+    cv.setUint16(10, method, true);
+    cv.setUint32(20, zip64 ? 0xffffffff : body.length, true);
+    cv.setUint32(24, zip64 ? 0xffffffff : e.data.length, true);
+    cv.setUint16(28, name.length, true);
+    cv.setUint16(30, extra.length, true);
+    cv.setUint32(42, zip64 ? 0xffffffff : localAt, true);
+    c.set(name, 46);
+    c.set(extra, 46 + name.length);
+    central.push(c);
+  }
+  const cdAt = at;
+  for (const c of central) push(c);
+  const cdSize = at - cdAt;
+  if (zip64) {
+    const rec = new Uint8Array(56);
+    const rv = new DataView(rec.buffer);
+    rv.setUint32(0, 0x06064b50, true);
+    rv.setBigUint64(4, 44n, true);
+    rv.setUint16(12, 45, true);
+    rv.setUint16(14, 45, true);
+    rv.setBigUint64(24, BigInt(entries.length), true);
+    rv.setBigUint64(32, BigInt(entries.length), true);
+    rv.setBigUint64(40, BigInt(cdSize), true);
+    rv.setBigUint64(48, BigInt(cdAt), true);
+    const recAt = at;
+    push(rec);
+    const loc = new Uint8Array(20);
+    const locv = new DataView(loc.buffer);
+    locv.setUint32(0, 0x07064b50, true);
+    locv.setBigUint64(8, BigInt(recAt), true);
+    locv.setUint32(16, 1, true);
+    push(loc);
+  }
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, zip64 ? 0xffff : entries.length, true);
+  ev.setUint16(10, zip64 ? 0xffff : entries.length, true);
+  ev.setUint32(12, zip64 ? 0xffffffff : cdSize, true);
+  ev.setUint32(16, zip64 ? 0xffffffff : cdAt, true);
+  push(end);
+  const out = new Uint8Array(at);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
 }

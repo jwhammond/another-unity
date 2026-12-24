@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readSettings, writeSettings, type Settings } from './settings';
+import { readSettings, withArtChoice, writeSettings, type Settings } from './settings';
 
 /** The admin console's sounds (phase4_rest.md §6.2): rgcd as it opens, beep7 a button, beep14 a sound bar, softbop a toggle. */
 export type ConsoleSound = 'rgcd' | 'beep7' | 'beep14' | 'softbop';
@@ -13,8 +13,18 @@ export const CONSOLE_SOUNDS: Readonly<Record<ConsoleSound, string>> = { rgcd: 'a
  */
 export interface SettingsPort {
   get(): Settings;
-  /** Applies at once, and keeps the record, less any field a URL parameter set for this page load. */
-  set(change: Partial<Settings>): void;
+  /**
+   * Applies at once, and keeps the record, less any field a URL parameter set for this page load. A change of art set may answer
+   * 'reloading' (the page reloads to show it) or 'later' (kept for the next start).
+   */
+  set(change: Partial<Settings>): 'reloading' | 'later' | void;
+  /**
+   * After a set that answered 'reloading': true as the page goes, or false when it stays (the game couldn't be written down first), and
+   * the change is kept for the next start, as a 'later' one is.
+   */
+  reloaded?(): Promise<boolean>;
+  /** The game has the original's own pictures published, so ART offers ORIGINAL (Plan 36); undefined is false. */
+  originalArt?: boolean;
   /** Only while no team is away (metaengine.cpp:84-86). */
   canChangeDifficulty(): boolean;
   adminOpen(): boolean;
@@ -31,8 +41,11 @@ export interface SettingsPort {
   quit(): Promise<void>;
 }
 
-/** The fields a URL parameter gives for this page load (`?difficulty=`, `?art=`): applied, never written back. */
-export type SettingsOverrides = Partial<Pick<Settings, 'difficulty' | 'art'>>;
+/**
+ * The fields a URL parameter gives for this page load (`?difficulty=`, `?art=`, `?artset=`): applied, never written back. The one
+ * exception is the art set: a change to the art is the player's own choice of set, which is kept, and `?artset=` stops applying.
+ */
+export type SettingsOverrides = Partial<Pick<Settings, 'difficulty' | 'art' | 'artSet'>>;
 
 type SettingsStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -52,8 +65,10 @@ export function pageStorage(): SettingsStorage | undefined {
  */
 export class SettingsRecord {
   private current: Settings;
+  private readonly overrides: SettingsOverrides;
 
-  constructor(private readonly storage: () => SettingsStorage | undefined, private readonly overrides: SettingsOverrides = {}) {
+  constructor(private readonly storage: () => SettingsStorage | undefined, overrides: SettingsOverrides = {}) {
+    this.overrides = { ...overrides };
     this.current = { ...readSettings(storage()), ...overrides };
   }
 
@@ -63,11 +78,17 @@ export class SettingsRecord {
   }
 
   /** Takes a change, returning the settings now in force; the stored record changes only for the fields not overridden. */
-  change(change: Partial<Settings>): Readonly<Settings> {
+  change(asked: Partial<Settings>): Readonly<Settings> {
+    // (the first choice of ORIGINAL turns the CRT filter on with it)
+    const change = withArtChoice(this.current, asked);
     // (checked as a stored record is: a level clamped to 0..1, a value that is not one of the field's its default)
     const next = readSettings({ getItem: () => JSON.stringify({ ...this.current, ...change }) });
     this.current = next;
-    const kept = Object.keys(change).filter(k => k in next && !(k in this.overrides)) as (keyof Settings)[];
+    // (an ART press chooses the set: it is kept for the page the art set's reload brings up, which has no ?artset=, Plan 36 R9)
+    const choosesSet = 'art' in change || 'artSet' in change;
+    if (choosesSet) delete this.overrides.artSet;
+    const kept = [...Object.keys(change), ...(choosesSet ? ['artSet'] : [])]
+      .filter((k, i, all) => all.indexOf(k) === i && k in next && !(k in this.overrides)) as (keyof Settings)[];
     if (kept.length > 0) {
       const storage = this.storage();
       const stored = readSettings(storage) as unknown as Record<keyof Settings, unknown>;

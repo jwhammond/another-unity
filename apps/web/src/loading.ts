@@ -55,6 +55,11 @@ export class LoadingProgress {
   resumable = false;
   /** The save slots to offer under a Load game button (set before `done`; none, no button). */
   saved: readonly SavedGame[] = [];
+  /**
+   * The art set this start loaded and how to change it, for a small Art button under Start (Plan 36): the game has the original's own
+   * pictures (unset, no button). `next` keeps the other set and starts the page again.
+   */
+  art?: { word: 'REPAINTED' | 'ORIGINAL'; next: () => void };
   /** False when a person must press Start once loaded: bindLoading sets it (true without a screen, in tests and dev starts). */
   autostart = true;
 
@@ -247,6 +252,7 @@ export function bindLoading(doc: Document = document): LoadingProgress {
   const loadButton = root?.querySelector<HTMLButtonElement>('.lc-load');
   const slotList = root?.querySelector<HTMLElement>('.lc-slots');
   const filesButton = root?.querySelector<HTMLButtonElement>('.lc-files');
+  const artButton = root?.querySelector<HTMLButtonElement>('.lc-art');
   const pct = root?.querySelector<HTMLElement>('[data-read="pct"]');
   const typing = new Typewriter(flavor ?? null, reduced);
   let message = 0;
@@ -286,6 +292,9 @@ export function bindLoading(doc: Document = document): LoadingProgress {
           slotList.appendChild(b);
         }
       }
+      // (the art set, where the game has the original's: the one loaded, and a press for the other)
+      root.classList.toggle('au-loading-art', p.art !== undefined);
+      if (artButton && p.art) artButton.textContent = p.art.word === 'ORIGINAL' ? 'Art: Original' : 'Art: Repainted';
       startButton?.focus();
     }
     if (p.isDone && !p.isWaiting && !faded) {
@@ -309,6 +318,9 @@ export function bindLoading(doc: Document = document): LoadingProgress {
     timers.push(setInterval(() => progress.refresh(), 200));
     startButton?.addEventListener('click', () => progress.start());
     newButton?.addEventListener('click', () => progress.start('new'));
+    artButton?.addEventListener('click', () => progress.art?.next());
+    // (a pointer press leaves the focus where it was, on Start: Enter there still starts the game)
+    artButton?.addEventListener('mousedown', e => e.preventDefault());
     loadButton?.addEventListener('click', () => {
       const open = root.classList.toggle('au-loading-slots');
       loadButton.setAttribute('aria-expanded', String(open));
@@ -316,8 +328,8 @@ export function bindLoading(doc: Document = document): LoadingProgress {
     });
     doc.addEventListener('keydown', e => {
       // (Enter or Space starts, wherever the focus is; on the button itself the click does it)
-      // (Enter on Game files… is that button's own)
-      if (!progress.isWaiting || (e.key !== 'Enter' && e.key !== ' ') || e.target === startButton || e.target === filesButton) return;
+      // (Enter on Game files… or Art is that button's own)
+      if (!progress.isWaiting || (e.key !== 'Enter' && e.key !== ' ') || e.target === startButton || e.target === filesButton || e.target === artButton) return;
       e.preventDefault();
       progress.start();
     });
