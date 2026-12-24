@@ -4,7 +4,7 @@ import { normalizeSeed } from './rng';
 import { newComputerState } from './computer';
 import { newShipState, type ShipState, type Vec3i } from './ship';
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 
 export interface ObjectState {
   screen: string | null;
@@ -126,6 +126,8 @@ export interface WorldState {
   onShip: { gameOver: number | null } | null;
   /** The starship: where it is, its station, and its journey. */
   ship: ShipState;
+  /** The story flags' values (content.flags); a bool is 0 or 1. */
+  flags: Record<string, number>;
 }
 
 /** The (situation, key) pairs of a conversation's responses, in file order. */
@@ -141,6 +143,11 @@ export function entranceSlotName(markers: Record<string, Vec2>, entrance: string
   const slot = i % 4;
   const name = `${entrance}.${slot}`;
   return slot !== 0 && Object.hasOwn(markers, name) ? name : entrance;
+}
+
+/** Every story flag at its start value. */
+export function startFlags(c: GameContent): Record<string, number> {
+  return Object.fromEntries(Object.values(c.flags).map(f => [f.id, f.start ?? 0]));
 }
 
 /**
@@ -229,5 +236,6 @@ export function createInitialState(c: GameContent, seed?: number, opts: { onShip
     spritesLoaded: Object.values(c.objects).filter(d => d.crew || (!onShip && d.screen === c.start.screen)).map(d => d.id),
     onShip: onShip ? { gameOver: null } : null,
     ship,
+    flags: startFlags(c),
   };
 }

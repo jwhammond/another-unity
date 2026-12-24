@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ANYONE, NONE, type Condition, type Vec2 } from '../content/types';
+import { ANYONE, NONE, type Condition, type FlagTest, type Vec2 } from '../content/types';
 import { distance, samePos } from './geometry';
 import { furtherThan, pixelAt, pixelsOf, screenPixels } from './pixels';
 import { R } from './result';
@@ -29,6 +29,19 @@ function tooFar(world: World, from: Vec2, dest: Vec2, dist: number, px?: number)
   const d = pixelAt(p, dest);
   // (the original's own pixels when the lift kept them: a target that has moved is at another row than dist was lifted at)
   return furtherThan(d, pixelAt(p, from), px ?? pixelsOf(p, dist, d.y));
+}
+
+function passesFlag(world: World, t: FlagTest): boolean {
+  const value = world.state.flags[t.flag] ?? 0;
+  return (t.is === undefined || (value !== 0) === t.is)
+    && (t.equals === undefined || value === t.equals)
+    && (t.atLeast === undefined || value >= t.atLeast)
+    && (t.atMost === undefined || value <= t.atMost);
+}
+
+/** The story flags' tests (not the original's): the last thing a condition that would pass is asked. */
+function checkFlags(world: World, cond: Condition, r: number): number {
+  return (cond.flags ?? []).every(t => passesFlag(world, t)) ? r : r | R.FAILSTATE;
 }
 
 /** A port of ConditionBlock::check; returns result flags (0 or MATCHOTHER alone means pass). */
@@ -96,7 +109,7 @@ export function checkCondition(world: World, cond: Condition, ctx: ActionContext
     if (check.state !== undefined && o.state !== check.state) return r | R.FAILSTATE;
 
     if (!o.active) {
-      if (check.passIfInactive) return r;
+      if (check.passIfInactive) return checkFlags(world, cond, r);
       if (check.state === undefined) return r | R.INACTIVE;
     } else if (world.content.objects[id]?.crew && world.isIncapacitated(id)) {
       return r | R.STUNNED;
@@ -125,5 +138,5 @@ export function checkCondition(world: World, cond: Condition, ctx: ActionContext
     if (o.active && check.passIfInactive) return r | R.FAILSCREEN;
   }
 
-  return r;
+  return checkFlags(world, cond, r);
 }

@@ -50,6 +50,15 @@ export async function runEffect(world: World, fx: Effect, ctx: ActionContext, ke
     return 0;
   }
 
+  if ('flag' in fx) {
+    const f = fx.flag;
+    const flags = world.state.flags;
+    if ('set' in f) flags[f.set] = 1;
+    else if ('clear' in f) flags[f.clear] = 0;
+    else flags[f.add.flag] = (flags[f.add.flag] ?? 0) + f.add.by;
+    return 0;
+  }
+
   if ('path' in fx) {
     const regions = world.state.regions[world.state.screen];
     for (const region of fx.path.enable ?? []) regions[region] = true;

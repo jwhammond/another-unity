@@ -13,7 +13,7 @@ function game(objects: ObjectDef[], triggers: TriggerDef[], conversations: Conve
   return {
     id: 'demo', start: { screen: 'r', entrance: 'e', awayTeam: [], leader: 'l' }, screens: {},
     objects: Object.fromEntries(objects.map(o => [o.id, o])), triggers,
-    conversations: Object.fromEntries(conversations.map(c => [c.id, c])), rules: { items: {}, lines: {} }, advice: {},
+    conversations: Object.fromEntries(conversations.map(c => [c.id, c])), rules: { items: {}, lines: {} }, advice: {}, flags: {},
   };
 }
 

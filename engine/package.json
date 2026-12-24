@@ -6,6 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./web": "./src/web/index.ts",
+    "./gameId": "./src/content/gameId.ts",
+    "./view/package": "./src/view/package.ts",
+    "./view/voices": "./src/view/voices.ts",
     "./dev/overlay": "./src/dev/overlay.tsx",
     "./dev/perfOverlay": "./src/dev/perfOverlay.tsx",
     "./ui/base.css": "./src/ui/base.css",

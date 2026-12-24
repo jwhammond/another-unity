@@ -68,6 +68,12 @@ It uploads with `npx wrangler pages deploy apps/web/dist-deploy --project-name $
 run from the repository root, because Wrangler reads `functions/` from the directory it is started in (not from the uploaded
 directory). `DEPLOY_FUNCTIONS=0` starts it from the output instead, which has no `functions/`.
 
+`AU_DESIGN_GAME=<id>` adds the scene editor, view only, at `/design`: the build runs `AU_EDITOR_GAME=<id> VITE_EDITOR_VIEW=1 npm run
+editor:build` (the game's files and its pictures under `art/` bundled in; no audio, no API) and copies `apps/editor/dist-view` into the
+output's `design/`. The editor's build refuses `games/unity`, a missing game, and one whose `game.yaml` doesn't say `public: true`, and
+the deploy build stops with it. Unset, there is no `/design`. The site's service worker never answers for `/design`, and `_headers`
+gives it its own cache rules and a second, stricter policy beside the site's (its own scripts, styles, pictures and fonts only).
+
 What the build is: first `npm run gate:seal`, which encrypts every file the game takes from `games/unity` (the yaml as one
 `content.pack`, `combat.yaml` as `combat.pack`, the art, audio, movies, models and space packs) into `games/unity/.sealed` (git-ignored),
 with `check.bin`, the known text the import screen opens to tell the right CD from a wrong one. A file that didn't change seals to the

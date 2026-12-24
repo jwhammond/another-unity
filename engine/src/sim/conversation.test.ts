@@ -225,3 +225,70 @@ describe('the converse effect', () => {
     expect(effectSchema.safeParse({ converse: { conversation: 'c', situation: 1, key: 0, to: 'set' } }).success).toBe(false);
   });
 });
+
+describe('per-speaker wording and exchanges', () => {
+  const officer = (id: string): ObjectDef => ({ id, name: id, screen: 'room', crew: true });
+  const vashti: ObjectDef = { id: 'vashti', name: 'Vashti', screen: 'room', at: 'panel' };
+
+  function teamWorld(team: string[], responses: ResponseDef[]): World {
+    return makeWorld([officer('reyes'), officer('tal'), officer('okafor'), vashti], {
+      start: { screen: 'room', entrance: 'door', awayTeam: team, leader: team[0], seed: 1 },
+      conversations: { chat: { id: 'chat', responses } },
+    });
+  }
+
+  const peace = [
+    r({ key: 0, text: 'We mean no harm.', voice: 'base', variants: { tal: { text: 'We are explorers.', voice: 'tal@1' } } }),
+    r({ key: 1, text: 'Goodbye.' }),
+  ];
+  const lines = (w: World) => w.state.conversationLog[0].map(l => [l.speaker, l.text]);
+
+  it('a variant replaces the menu text and spoken line for its speaker', async () => {
+    const w = teamWorld(['reyes', 'tal'], peace);
+    const say = vi.spyOn(w.presenter, 'say');
+    pick(w, 1);
+    await talk(w, 1, 'tal');
+    expect(log(w)).toEqual(['menu Goodbye. | We are explorers.', 'say tal: We are explorers.']);
+    expect(say.mock.calls).toEqual([['tal', 'We are explorers.', 'tal@1']]);
+    expect(lines(w)).toEqual([['tal', 'We are explorers.']]);
+  });
+
+  it('a speaker without a variant says the base text', async () => {
+    const w = teamWorld(['reyes', 'tal'], peace);
+    const say = vi.spyOn(w.presenter, 'say');
+    pick(w, 1);
+    await talk(w, 1, 'reyes');
+    expect(log(w)).toEqual(['menu Goodbye. | We mean no harm.', 'say reyes: We mean no harm.']);
+    expect(say.mock.calls).toEqual([['reyes', 'We mean no harm.', 'base']]);
+  });
+
+  it('an exchange plays its lines in order after the choice', async () => {
+    const w = teamWorld(['reyes', 'okafor'], [r({
+      text: 'Choice',
+      replier: { object: 'vashti' },
+      exchange: [{ speaker: 'vashti', text: 'A', voice: 'v@1' }, { speaker: 'okafor', text: 'B' }, { speaker: 'vashti', text: 'C' }],
+    })]);
+    const say = vi.spyOn(w.presenter, 'say');
+    expect(await talk(w, 1, 'reyes')).toBe(true);
+    expect(lines(w)).toEqual([['reyes', 'Choice'], ['vashti', 'A'], ['okafor', 'B'], ['vashti', 'C']]);
+    expect(say.mock.calls[1]).toEqual(['vashti', 'A', 'v@1']);
+  });
+
+  it('an optional exchange line is skipped when its speaker is not on the team', async () => {
+    const w = teamWorld(['reyes'], [r({
+      text: 'Choice',
+      exchange: [{ speaker: 'vashti', text: 'A' }, { speaker: 'okafor', text: 'B', optional: true }, { speaker: 'vashti', text: 'C' }],
+    })]);
+    await talk(w, 1, 'reyes');
+    expect(log(w)).toEqual(['say reyes: Choice', 'say vashti: A', 'say vashti: C']);
+  });
+
+  it('a choice whose required exchange speaker is absent is not offered', async () => {
+    const w = teamWorld(['reyes'], [
+      r({ key: 0, text: 'Needs Okafor', exchange: [{ speaker: 'okafor', text: 'B' }] }),
+      r({ key: 1, text: 'Plain' }),
+    ]);
+    await talk(w, 1, 'reyes');
+    expect(log(w)).toEqual(['say reyes: Plain']);
+  });
+});

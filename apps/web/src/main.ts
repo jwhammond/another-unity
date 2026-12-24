@@ -3,7 +3,7 @@ import '@another-unity/engine/ui/base.css';
 import '@another-unity/engine/ui/ship/ship.css';
 import '@another-unity/engine/ui/admin/admin.css';
 import { ending, SaveError } from '@another-unity/engine';
-import { arrivalMovie, ArtButton, artSetParam, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, Mixer, pageStorage, readSettings, SaveSlots, Session, ShipPanel, startingArt, startingArtSet, textureLedger, WakeLockKeeper, withArtChoice, writeSettings } from '@another-unity/engine/web';
+import { arrivalMovie, ArtButton, artSetParam, AUTOSAVE_SLOT, Autosave, autosaveEnabled, bindSkipClick, GameUi, type Input, Mixer, pageStorage, readSettings, SaveSlots, Session, ShipPanel, startingArt, startingArtSet, textureLedger, WakeLockKeeper, withArtChoice, writeSettings } from '@another-unity/engine/web';
 import { h, render, type ComponentChildren } from 'preact';
 import { SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
 import { bindContextLoss } from './contextLoss';
@@ -41,6 +41,20 @@ function reloadForArtSet(): void {
   url.searchParams.delete('artset');
   if (url.href === location.href) location.reload();
   else location.replace(url.href);
+}
+
+/**
+ * ?talkTo: the leader talks to the object by the path a click on it in Talk mode takes, as soon as the game takes clicks (the
+ * team may still be arriving). Gives up, saying so, after about ten seconds. `input` is the current world's, read at each try.
+ */
+function talkWhenReady(input: () => Input, object: string, tries = 100): void {
+  const now = input();
+  if (now.canAct) {
+    now.setMode('talk');
+    if (now.click({ kind: 'object', id: object })) return;
+  }
+  if (tries > 0) setTimeout(() => talkWhenReady(input, object, tries - 1), 100);
+  else console.warn(`talkTo: ${object} could not be talked to.`);
 }
 
 async function main(): Promise<void> {
@@ -116,6 +130,8 @@ async function main(): Promise<void> {
   // through the session, so a restart keeps it: M11)
   const startAt = dev ? params.get('start') : null;
   const shipStart = dev ? params.get('ship') : null;
+  // (a dev start's conversation, the editor's Play this conversation: ?talkTo=<object>, whom the leader talks to once the game is up)
+  const talkTo = dev && startAt !== null ? params.get('talkTo') : null;
   const shipTriggers = shipStart !== null && startAt === null ? SHIP_STARTS[gameId]?.[shipStart] : undefined;
   if (shipStart !== null && startAt === null && shipTriggers === undefined) console.warn(`There is no dev ship start called "${shipStart}".`);
   // (the difficulty setting, 0-2: R6; for this load only, never written back: Plan 32)
@@ -277,6 +293,7 @@ async function main(): Promise<void> {
   if (startAt !== null) {
     session.loop.start();
     void session.playIntro(false);
+    if (talkTo) talkWhenReady(session.uiPort().input, talkTo);
   } else if (onShip) {
     session.loop.start();
   } else if (bridge) {

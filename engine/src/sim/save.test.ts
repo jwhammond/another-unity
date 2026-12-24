@@ -16,6 +16,7 @@ const content: GameContent = {
   rules: { items: {}, lines: {} },
   conversations: {},
   advice: {},
+  flags: {},
 };
 
 describe('saves', () => {
@@ -38,8 +39,8 @@ describe('saves', () => {
   });
 
   it('rejects a save from a newer engine', () => {
-    const text = JSON.stringify({ ...createInitialState(content), version: 5 });
-    expect(() => deserializeState(text, content)).toThrow('save version 5 is newer than this engine (4)');
+    const text = JSON.stringify({ ...createInitialState(content), version: 6 });
+    expect(() => deserializeState(text, content)).toThrow('save version 6 is newer than this engine (5)');
   });
 
   it('rejects a malformed save', () => {
@@ -112,6 +113,32 @@ describe('saves', () => {
   });
 });
 
+describe('story flags in saves', () => {
+  const flagged: GameContent = { ...content, flags: { door_open: { id: 'door_open', kind: 'bool' }, trust: { id: 'trust', kind: 'counter', start: 2 } } };
+
+  it('flags round-trip through serializeState', () => {
+    const s = createInitialState(flagged);
+    s.flags.door_open = 1;
+    s.flags.trust = 7;
+    expect(deserializeState(serializeState(s), flagged)).toEqual(s);
+  });
+
+  it('a version 4 save loads with every flag at its start value', () => {
+    const { flags: _, ...rest } = createInitialState(flagged);
+    const s = deserializeState(JSON.stringify({ ...rest, version: 4 }), flagged);
+    expect(s.version).toBe(STATE_VERSION);
+    expect(s.flags).toEqual({ door_open: 0, trust: 2 });
+  });
+
+  it("gives a flag the save lacks its start value (one declared since, while play-testing), keeping the save's own", () => {
+    const older = createInitialState({ ...content, flags: { door_open: flagged.flags.door_open } });
+    older.flags.door_open = 1;
+    expect(deserializeState(serializeState(older), flagged).flags).toEqual({ door_open: 1, trust: 2 });
+    expect(deserializeState(serializeState(createInitialState(content)), flagged).flags).toEqual({ door_open: 0, trust: 2 });
+  });
+
+});
+
 describe('saves, version 4', () => {
   const ship = () => miniShipContent();
   /** What a v3 save held: no v4 fields, and a queue of ship effects. */
@@ -122,7 +149,7 @@ describe('saves, version 4', () => {
     return JSON.stringify({ ...rest, version: 3, shipQueue: queue });
   }
 
-  it('round-trips a v4 save', () => {
+  it('round-trips a save', () => {
     const c = ship();
     const s = createInitialState(c, 1, { onShip: true });
     s.ship.bridgeUse = 'w.planet';
@@ -141,7 +168,7 @@ describe('saves, version 4', () => {
     s.ship.seenMovies = ['shiptour', 'warp:2', 'labarriv'];
     s.phaser.picard.destroyed = true;
     expect(s.version).toBe(STATE_VERSION);
-    expect(STATE_VERSION).toBe(4);
+    expect(STATE_VERSION).toBe(5);
     expect(deserializeState(serializeState(s), c)).toEqual(s);
   });
 
@@ -157,7 +184,7 @@ describe('saves, version 4', () => {
     const c = ship();
     const text = v3Save(c, [{ newWarpMovie: true }, { reveal: 0 }, { computer: 'hide', entry: 0 }, { universe: { object: 'w.ent', x: 110, y: 90, z: 90, speed: 500 } }]);
     const w = World.fromSave(c, text, x => new HeadlessPresenter(x.clock));
-    expect(w.state.version).toBe(4);
+    expect(w.state.version).toBe(5);
     expect(w.state.ship).toMatchObject({ newWarpMovie: true, warpPending: true, scriptedWarp: 110090090, warpSpeed: 500 });
     expect(w.state.ship.flags[1]).toBe(0x10);
     // (in order: the hide came after the reveal, and the entry is now hidden)
@@ -190,7 +217,7 @@ describe('saves, version 4', () => {
     delete old.ship;
     old.version = 2;
     const s = deserializeState(JSON.stringify(old), c);
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
     // (a v2 save back aboard went through endAwayTeam, which loads the ship's equipment)
     expect(s.ship).toEqual({ ...createInitialState(c, 1, { onShip: true }).ship, equipment: [] });
     expect(s.computer).toEqual({ hidden: [3, 4], readings: [] });

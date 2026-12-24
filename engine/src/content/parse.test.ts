@@ -32,6 +32,29 @@ function problemsOf(f: SourceFile[]): string[] {
 }
 
 describe('parseGame', () => {
+  it('replies and exchange together are refused', () => {
+    const chat = (extra: string) => 'id: chat\nresponses:\n  - situation: 1\n    key: 0\n    state: enabled\n    who: [$anyone]\n'
+      + `    exchange: [{ speaker: picard, text: B }]\n${extra}`;
+    const c = parseGame(files({ 'conversations/chat.yaml': chat('') }));
+    expect(c.conversations.chat.responses[0].exchange).toEqual([{ speaker: 'picard', text: 'B' }]);
+    expect(problemsOf(files({ 'conversations/chat.yaml': chat('    replies: [{ text: A }]\n') })).join('\n'))
+      .toMatch(/responses\[0\]\.exchange: replies and exchange cannot both be given/);
+  });
+
+  const conversation = (extra: string) => files({
+    'conversations/chat.yaml': `id: chat\nresponses:\n  - situation: 1\n    key: 0\n    state: enabled\n    who: [$anyone]\n    ${extra}\n`,
+  });
+
+  it('a variant keyed by an unknown crew member is a content problem', () => {
+    expect(problemsOf(conversation('variants: { nobody: { text: A } }')))
+      .toEqual(['conversations/chat.yaml: responses[0].variants: "nobody" is not a crew object']);
+  });
+
+  it('an exchange line with an unknown speaker is a content problem', () => {
+    expect(problemsOf(conversation('exchange: [{ speaker: picard, text: A }, { speaker: nobody, text: B }]')))
+      .toEqual(['conversations/chat.yaml: responses[0].exchange[1].speaker: unknown object "nobody"']);
+  });
+
   it('reads the missions, and refuses one whose screen or entrance doesn\'t exist (M3 Decision 12)', () => {
     const withMissions = (missions: string) => `${game}missions:\n${missions}`;
     const c = parseGame(files({ 'game.yaml': withMissions('  - { world: test, screen: room, entrance: door, beamEffect: false }\n') }));
@@ -70,6 +93,28 @@ describe('parseGame', () => {
       const problems = problemsOf(files({ 'objects/panel.yaml': 'id: panel\nname: Panel\nscreen: room\n', 'triggers.yaml': bad }));
       expect(problems.join('\n')).toMatch(/proximity/);
     }
+  });
+
+  it('an effect naming an undeclared flag is a content problem', () => {
+    const problems = problemsOf(files({ 'objects/panel.yaml': panel('flag: { set: ghost }') }));
+    expect(problems.join('\n')).toMatch(/flag\.set: unknown flag "ghost"/);
+    const tested = 'id: panel\nname: Panel\nscreen: room\non:\n  use:\n    - when: { flags: [{ flag: spook, is: true }] }\n      do: []\n';
+    expect(problemsOf(files({ 'objects/panel.yaml': tested })).join('\n')).toMatch(/when\.flags\[0\]\.flag: unknown flag "spook"/);
+  });
+
+  it('add on a bool flag is a content problem', () => {
+    const problems = problemsOf(files({
+      'flags.yaml': 'door_open: { kind: bool }\n',
+      'objects/panel.yaml': panel('flag: { add: { flag: door_open, by: 1 } }'),
+    }));
+    expect(problems.join('\n')).toMatch(/flag\.add\.flag: "door_open" is a bool flag/);
+  });
+
+  it('reads flags.yaml, and a game without flags.yaml has no flags', () => {
+    expect(parseGame(files({})).flags).toEqual({});
+    expect(parseGame(files({ 'flags.yaml': 'trust: { kind: counter, start: 2 }\n' })).flags)
+      .toEqual({ trust: { id: 'trust', kind: 'counter', start: 2 } });
+    expect(problemsOf(files({ 'flags.yaml': 'door_open: { kind: bool, start: 2 }\n' })).join('\n')).toMatch(/^flags\.yaml: door_open/);
   });
 
   it('parses a valid game', () => {

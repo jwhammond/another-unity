@@ -5,6 +5,7 @@ import { checkRefs, combatRefProblems } from './refs';
 import {
   adviceFileSchema,
   conversationDefSchema,
+  flagsFileSchema,
   combatDataSchema,
   computerTreeSchema,
   gameFileSchema,
@@ -14,7 +15,7 @@ import {
   triggerDefSchema,
   universeSchema,
 } from './schema';
-import type { AdviceDef, CombatData, ComputerTree, ConversationDef, GameContent, ShipContent, ShipData, Universe, ObjectDef, ScreenDef, TriggerDef } from './types';
+import type { AdviceDef, CombatData, ComputerTree, ConversationDef, FlagDef, GameContent, ShipContent, ShipData, Universe, ObjectDef, ScreenDef, TriggerDef } from './types';
 
 export interface SourceFile {
   /** Relative to the game directory, with '/' separators. */
@@ -76,6 +77,7 @@ export function parseGame(files: SourceFile[]): GameContent {
   let triggers: TriggerDef[] = [];
   const conversations: Record<string, ConversationDef> = {};
   let advice: Record<string, AdviceDef> = {};
+  let flags: Record<string, FlagDef> = {};
 
   for (const file of sorted) {
     if (file.path.startsWith('screens/')) {
@@ -107,6 +109,8 @@ export function parseGame(files: SourceFile[]): GameContent {
       }
     } else if (file.path === 'advice.yaml') {
       advice = read(file, adviceFileSchema) ?? {};
+    } else if (file.path === 'flags.yaml') {
+      flags = Object.fromEntries(Object.entries(read(file, flagsFileSchema) ?? {}).map(([id, f]) => [id, { id, ...f }]));
     }
   }
 
@@ -138,7 +142,7 @@ export function parseGame(files: SourceFile[]): GameContent {
 
   if (!game || problems.length > 0) throw new ContentError(problems);
   const rules = { ...game.rules, items: game.rules?.items ?? {}, lines: game.rules?.lines ?? {} };
-  const content: GameContent = { id: game.id, start: game.start, ...(game.missions ? { missions: game.missions } : {}), screens, objects, triggers, rules, conversations, advice, ...(ship ? { ship } : {}) };
+  const content: GameContent = { id: game.id, start: game.start, ...(game.missions ? { missions: game.missions } : {}), screens, objects, triggers, rules, conversations, advice, flags, ...(ship ? { ship } : {}) };
   const refProblems = checkRefs(content, where);
   if (refProblems.length > 0) throw new ContentError(refProblems);
   return content;

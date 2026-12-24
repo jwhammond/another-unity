@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { mkdirSync, mkdtempSync, existsSync, renameSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, renameSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { build as buildMedia } from '../site-media';
 import { build, siteMediaStep } from './build';
 
@@ -67,6 +67,79 @@ describe('deploy build: the sealed game', () => {
     }
     expect(calls.some(c => c.includes('gate:seal'))).toBe(false);
     expect(calls.some(c => c.startsWith('npx vite build'))).toBe(true);
+  });
+});
+
+describe('deploy build: the editor view at /design (Plan 37)', () => {
+  const made: string[] = [];
+  const temp = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'au-design-'));
+    made.push(dir);
+    return dir;
+  };
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  /** An exec that records each call and, for the editor's build, writes a page into `view` as the view build would. */
+  const stub = (view: string, status = 0) => {
+    const calls: { cmd: string; env?: Record<string, string | undefined> }[] = [];
+    const exec = (c: string, a: string[], o?: { env?: Record<string, string | undefined> }) => {
+      const cmd = [c, ...a].join(' ');
+      calls.push({ cmd, env: o?.env });
+      if (cmd === 'npm run editor:build' && status === 0) {
+        mkdirSync(join(view, 'assets'), { recursive: true });
+        writeFileSync(join(view, 'index.html'), '<title>design</title>');
+        writeFileSync(join(view, 'assets', 'index-a1b2c3d4.js'), '');
+      }
+      return cmd === 'npm run editor:build' ? status : 0;
+    };
+    return { calls, exec };
+  };
+  const have = { data: true, art: true };
+
+  it('copies the view build into design/ when AU_DESIGN_GAME is set', () => {
+    const view = join(temp(), 'dist-view');
+    const out = temp();
+    const { calls, exec } = stub(view);
+    vi.stubEnv('AU_DESIGN_GAME', 'mine');
+    try {
+      expect(build({ exec, have, gateYaml: true, out, designDir: view })).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const editor = calls.findIndex(c => c.cmd === 'npm run editor:build');
+    expect(calls[editor]?.env).toEqual({ AU_EDITOR_GAME: 'mine', VITE_EDITOR_VIEW: '1', NODE_ENV: 'production' });
+    // (after the game's build, which empties the output first)
+    expect(editor).toBeGreaterThan(calls.findIndex(c => c.cmd.startsWith('npx vite build')));
+    expect(readFileSync(join(out, 'design', 'index.html'), 'utf8')).toBe('<title>design</title>');
+    expect(existsSync(join(out, 'design', 'assets', 'index-a1b2c3d4.js'))).toBe(true);
+  });
+
+  it('skips design/ when AU_DESIGN_GAME is unset', () => {
+    const view = join(temp(), 'dist-view');
+    const out = temp();
+    const { calls, exec } = stub(view);
+    vi.stubEnv('AU_DESIGN_GAME', '');
+    try {
+      expect(build({ exec, have, gateYaml: true, out, designDir: view })).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(calls.some(c => c.cmd.includes('editor'))).toBe(false);
+    expect(existsSync(join(out, 'design'))).toBe(false);
+  });
+
+  it('stops when the view build refuses the game (not public, unity, or missing)', () => {
+    const view = join(temp(), 'dist-view');
+    const out = temp();
+    const { exec } = stub(view, 1);
+    vi.stubEnv('AU_DESIGN_GAME', 'unity');
+    try {
+      expect(build({ exec, have, gateYaml: true, out, designDir: view })).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(existsSync(join(out, 'design'))).toBe(false);
   });
 });
 

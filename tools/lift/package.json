@@ -8,6 +8,7 @@
     "./raw": "./src/raw.ts",
     "./room": "./src/room.ts",
     "./projection": "./src/projection.ts",
+    "./floor": "./src/floor.ts",
     "./space": "./src/space/index.ts",
     "./testing/space": "./src/testing/space-files.ts"
   },

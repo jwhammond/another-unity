@@ -44,6 +44,7 @@ export function makeGame(objects: ObjectDef[], extra: Partial<GameContent> = {})
     rules: { items: {}, lines: {} },
     conversations: {},
     advice: {},
+    flags: {},
     ...extra,
   };
 }

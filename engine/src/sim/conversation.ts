@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ANYONE, type ResponseDef, type ResponseState } from '../content/types';
+import { ANYONE, type Line, type ResponseDef, type ResponseState } from '../content/types';
 import { runList } from './rules';
 import { sayLine, talking } from './talkLog';
 import type { ActionContext, World } from './world';
@@ -16,6 +16,18 @@ export function responderFor(world: World, r: ResponseDef): string | null {
   if ('crew' in rep) return rep.crew;
   // (0x3n: only checked on an away mission, conversation.cpp:279)
   return world.state.onShip !== null || world.isActiveAwayTeamMember(rep.teamCrew) ? rep.teamCrew : null;
+}
+
+/** Whether an object is here to speak: crew with the team or aboard, anything else while active. */
+function isPresent(world: World, id: string): boolean {
+  if (isCrew(world, id)) return world.state.onShip !== null || world.isActiveAwayTeamMember(id);
+  return world.state.objects[id]?.active === true;
+}
+
+/** What `who` says for a response: their variant, else the base text. */
+function lineFor(r: ResponseDef, who: string): Line {
+  // (a variant without a voice is silent: different words need their own recording)
+  return r.variants?.[who] ?? { text: r.text ?? '', voice: r.voices ? r.voices[who] : r.voice };
 }
 
 /** Response::isCandidate (conversation.cpp:289-325); it can turn a SET response ENABLED. */
@@ -36,11 +48,13 @@ function isCandidate(world: World, conversation: string, index: number, who: str
   if (first && states[index] === 'set') states[index] = 'enabled';
   if (states[index] !== 'enabled') return false;
 
+  // whoever the exchange can't do without has to be here
+  if (r.exchange?.some(line => !line.optional && !isPresent(world, line.speaker))) return false;
+
   // whoever replies has to be here
   const rep = r.replier;
   if (!rep || 'crew' in rep || 'teamCrew' in rep) return true;
-  if (isCrew(world, rep.object)) return world.state.onShip !== null || world.isActiveAwayTeamMember(rep.object);
-  return world.state.objects[rep.object]?.active === true;
+  return isPresent(world, rep.object);
 }
 
 /** Conversation::setState (conversation.cpp:413-422): the first response that matches; a locked one stays locked. */
@@ -70,8 +84,9 @@ async function runResponse(world: World, conversation: string, index: number, wh
 
   // a response that only turns the speaker says nothing, but the view turns them (forceTurn, talk.cpp)
   if (r.turn) world.bus.emit({ type: 'turned', who, side: r.turn });
-  if (r.text && !r.turn) {
-    await sayLine(world, who, r.text, r.voices ? r.voices[who] : r.voice);
+  const line = lineFor(r, who);
+  if (line.text && !r.turn) {
+    await sayLine(world, who, line.text, line.voice);
     said = true;
   }
 
@@ -91,6 +106,12 @@ async function runResponse(world: World, conversation: string, index: number, wh
       await sayLine(world, responder, reply, block.voice);
       said = true;
     }
+  }
+
+  for (const { speaker, text, voice } of r.exchange ?? []) {
+    if (!isPresent(world, speaker)) continue;
+    await sayLine(world, speaker, text, voice);
+    said = true;
   }
 
   // then the changes to the conversation, by kind, and each kind in reverse
@@ -144,7 +165,7 @@ async function executeConversation(world: World, conversation: string, situation
     if (candidates.length === 0) break;
     // the speaker turns to whoever replies, once a conversation (turnSpeaker, conversation.cpp:438-440)
     const lead = conv.responses[candidates[0]];
-    if (!faced && (candidates.length > 1 || (lead.text ?? '') !== '')) {
+    if (!faced && (candidates.length > 1 || lineFor(lead, who).text !== '')) {
       const responder = responderFor(world, lead);
       if (responder !== null && responder !== who) world.bus.emit({ type: 'faced', who, toward: responder });
       faced = true;
@@ -152,7 +173,7 @@ async function executeConversation(world: World, conversation: string, situation
 
     let index = candidates[0];
     if (candidates.length > 1) {
-      const choice = await world.presenter.menu(candidates.map(i => conv.responses[i].text ?? ''), { conversation, situation: current });
+      const choice = await world.presenter.menu(candidates.map(i => lineFor(conv.responses[i], who).text), { conversation, situation: current });
       if (choice === null || !Number.isInteger(choice) || choice < 0 || choice >= candidates.length) break;
       index = candidates[choice];
     }

@@ -11,6 +11,7 @@ compressed (zstd, `--compression max`). The code is in `tools/backup`.
 | The CD | `$GAMEDATA_DIR` | 1.2 GB |
 | The ScummVM runs | `~/pcode/unity-raw` (only with `--with-runs`) | 5.3 GB |
 | The gate file | `games/unity/gate.yaml` | tiny |
+| A new game's media (each game but `games/unity`) | `games/<id>/{art,audio,models,movies,space}`, those that are there | small so far |
 | The export fork | a `git bundle --all` of `~/pcode/scummvm-export` | small |
 | This repo's branches | a `git bundle --all` (local branches and unpushed work survive the push) | small |
 
@@ -66,7 +67,8 @@ Restore into an empty folder, then put things back in this order:
    `restore latest` has no `~/pcode/unity-raw` if the last run was made without `--with-runs`.
 3. Clone this repo from its remote, or from the bundle: `git clone ~/restore<home>/.cache/au-backup/another-unity.bundle another-unity`.
    The export fork comes from `scummvm-export.bundle` the same way.
-4. Copy the CD back to `$GAMEDATA_DIR`, then `games/unity/gate.yaml` to `games/unity/gate.yaml`. Keep that file: a new one would
+4. Copy the CD back to `$GAMEDATA_DIR`, then `games/unity/gate.yaml` to `games/unity/gate.yaml`, and each new game's media folders back
+   into its `games/<id>/` (its YAML comes back with the repo). Keep that file: a new one would
    orphan every sealed file already published.
 5. Copy the art cache's folders back into `$ART_CACHE`, then run `tools/art/setup` for the models, venvs and ComfyUI.
 6. `npm install`, then `npm run unity:build` to rebuild `games/unity`.

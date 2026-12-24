@@ -10,6 +10,9 @@ import type {
   Condition,
   ConversationDef,
   Effect,
+  FlagDef,
+  FlagFx,
+  FlagTest,
   ObjectDef,
   PhaserDef,
   ResponseDef,
@@ -39,6 +42,26 @@ const check = z.union([
   }).strict(),
 ]);
 
+const flagTestSchema: z.ZodType<FlagTest> = z.object({
+  flag: id,
+  is: z.boolean().optional(),
+  equals: z.number().int().optional(),
+  atLeast: z.number().int().optional(),
+  atMost: z.number().int().optional(),
+}).strict();
+
+const flagFxSchema: z.ZodType<FlagFx> = z.union([
+  z.object({ set: id }).strict(),
+  z.object({ clear: id }).strict(),
+  z.object({ add: z.object({ flag: id, by: z.number().int() }).strict() }).strict(),
+]);
+
+/** flags.yaml: the flags by id. */
+export const flagsFileSchema: z.ZodType<Record<string, Omit<FlagDef, 'id'>>> = z.record(z.object({
+  kind: z.enum(['bool', 'counter']),
+  start: z.number().int().optional(),
+}).strict().refine(f => f.kind === 'counter' || f.start === undefined || f.start === 0 || f.start === 1, 'a bool flag starts at 0 or 1'));
+
 export const conditionSchema: z.ZodType<Condition> = z.object({
   other: id.optional(),
   who: id.optional(),
@@ -46,6 +69,7 @@ export const conditionSchema: z.ZodType<Condition> = z.object({
   skill: z.number().int().min(0).max(0xffff).optional(),
   counter: z.object({ mode: z.enum(['when', 'until']), value: z.number().int().min(0).max(0xffff) }).strict().optional(),
   checks: z.array(check).max(4).optional(),
+  flags: z.array(flagTestSchema).optional(),
   stop: z.boolean().optional(),
 }).strict();
 
@@ -79,6 +103,7 @@ export const effectSchema: z.ZodType<Effect> = z.lazy(() => z.union([
     ),
     ...stop,
   }).strict(),
+  z.object({ flag: flagFxSchema, ...stop }).strict(),
   z.object({ path: z.object({ enable: z.array(id).optional(), disable: z.array(id).optional() }).strict(), ...stop }).strict(),
   z.object({ trigger: z.object({ id: id, enabled: z.boolean() }).strict(), ...stop }).strict(),
   z.object({
@@ -231,6 +256,8 @@ export const triggerDefSchema: z.ZodType<TriggerDef> = z.object({
 
 export const gameFileSchema = z.object({
   id,
+  // (a game of our own, whose files may be published: the editor's new games set it)
+  public: z.literal(true).optional(),
   start: z.object({
     screen: id,
     entrance: id,
@@ -287,6 +314,7 @@ const responseDefSchema: z.ZodType<ResponseDef> = z.object({
   text: z.string().optional(),
   voice: z.string().optional(),
   voices: z.record(z.string()).optional(),
+  variants: z.record(z.object({ text: z.string(), voice: z.string().optional() }).strict()).optional(),
   turn: z.enum(['left', 'right']).optional(),
   state: responseStateSchema,
   who: z.array(id),
@@ -297,6 +325,12 @@ const responseDefSchema: z.ZodType<ResponseDef> = z.object({
   ]).optional(),
   replies: z.array(z.object({ text: z.string(), voice: z.string().optional() }).strict()).optional(),
   joined: z.literal(true).optional(),
+  exchange: z.array(z.object({
+    speaker: id,
+    text: z.string(),
+    voice: z.string().optional(),
+    optional: z.literal(true).optional(),
+  }).strict()).optional(),
   next: z.number().int().min(0).max(0xfffe).optional(),
   changes: z.array(z.object({
     to: responseStateSchema,
@@ -304,7 +338,7 @@ const responseDefSchema: z.ZodType<ResponseDef> = z.object({
     key: z.number().int().min(0),
   }).strict()).optional(),
   results: z.array(z.array(ruleGroupSchema)).optional(),
-}).strict();
+}).strict().refine(r => !(r.replies && r.exchange), { message: 'replies and exchange cannot both be given', path: ['exchange'] });
 
 export const conversationDefSchema: z.ZodType<ConversationDef> = z.object({
   id,

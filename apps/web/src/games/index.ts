@@ -2,6 +2,7 @@
 import type { GamePackage } from '@another-unity/engine/web';
 import type { GateParams } from '../gate/params';
 import type { MissionSelectText } from '../missionSelect';
+import { devGameIds } from './devGames';
 
 // (games/unity is generated locally from the game's data: without it, the app has only the demo)
 // (only the key is read: ?raw, as a lazy glob still bundles the file, and YAML isn't a module)
@@ -11,9 +12,12 @@ import type { MissionSelectText } from '../missionSelect';
 const deploy = import.meta.env.VITE_AU_DEPLOY === '1';
 const unityLifted = !deploy && Object.keys(import.meta.glob('../../../../games/unity/game.yaml', { query: '?raw' })).length > 0;
 const unitySealed = deploy && import.meta.env.VITE_AU_SEALED === '1';
+// (the other games under games/, such as the editor's: never in a deploy build)
+const devIds = deploy ? [] : devGameIds(Object.keys(import.meta.glob('../../../../games/*/game.yaml', { query: '?raw' })));
 
 /** The games this app runs, by their ?game= name. Each loads only its own content and theme. */
 export const GAMES: Record<string, () => Promise<GamePackage>> = {
+  ...Object.fromEntries(devIds.map(id => [id, async () => (await import('./devPackages')).devPackage(id)])),
   demo: async () => (await import('./demo')).demo(),
   ...(unitySealed ? { unity: async () => (await import('./unitySealed')).unitySealed() } : {}),
   ...(unityLifted ? { unity: async () => (await import('./unity')).unity() } : {}),

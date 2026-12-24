@@ -37,9 +37,24 @@ export interface RoomRegion {
   triangles: [number, number, number][];
 }
 
+/**
+ * What apps/editor keeps of a scene it wrote that the screen and the rest of the room lose, so it reads the scene back
+ * as it was drawn: the scale figures (the fit keeps only their line), the markers' pixels (toWorld rounds to a
+ * millimetre) and which transitions beam (both are 'transition' hotspots).
+ */
+export interface EditorNotes {
+  scale: { near: { y: number; scale: number }; far: { y: number; scale: number } } | null;
+  /** Each marker's pixel, by marker name. */
+  points: Record<string, { x: number; y: number }>;
+  /** The hotspots (by object) that beam rather than walk out. */
+  beams: string[];
+}
+
 /** rooms/<world>/<sNN>.json: what tools/greybox builds a room from. */
 export interface RoomFile {
-  generated: 'tools/lift';
+  generated: 'tools/lift' | 'apps/editor';
+  /** Only in a room apps/editor wrote. */
+  editor?: EditorNotes;
   screen: string;
   world: string;
   /** Plan 3's PNG of the background (relative to the images export), and the original's file. */
