@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Object3D, Texture } from 'three';
+import { LinearFilter, NearestFilter, Object3D, Texture } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { AssetIndex } from './assets';
-import { artFromPresentation, disposeRoomArt, leanLoaders, loadRoomArt, shipArtFromPresentation, type ArtLoaders } from './art';
+import { artFromPresentation, disposeRoomArt, halfResUrl, leanLoaders, loadRoomArt, pixelLoaders, shipArtFromPresentation, type ArtLoaders } from './art';
 import { parsePresentation } from './package';
 
 describe('artFromPresentation', () => {
@@ -312,6 +312,16 @@ describe('half-resolution plates', () => {
     expect(low('bridge')).toMatchObject({ kind: 'plate', plate: '/u/bh', window: '/u/w' });
     expect(shipArtFromPresentation(config(), assets())('bridge')).toMatchObject({ plate: '/u/b' });
   });
+
+  it('half plates fall back to the full original plate', () => {
+    // (the original set (Plan 36) publishes no half plates: its plates are 640x480 already)
+    const original = new AssetIndex([['art/original/rooms/w/s01/plate.webp', '/u/o']]);
+    expect(halfResUrl('art/original/rooms/w/s01/plate.webp', original)).toBeUndefined();
+    const cfg = parsePresentation(['art:', '  rooms:', '    w.s01: { plate: art/original/rooms/w/s01/plate.webp }'].join('\n'));
+    const warnings: string[] = [];
+    expect(artFromPresentation(cfg, original, m => warnings.push(m), { lowRes: true }).room('w.s01')).toEqual({ plate: '/u/o' });
+    expect(warnings).toEqual([]);
+  });
 });
 
 describe('leanLoaders', () => {
@@ -324,5 +334,33 @@ describe('leanLoaders', () => {
     expect((await lean.texture('art/rooms/lab/s01/plate.half.webp', true)).generateMipmaps).toBe(true);
     expect((await lean.texture('art/rooms/lab/s01/plate.webp', true)).generateMipmaps).toBe(true);
     expect((await lean.texture('art/rooms/lab/s01/depth.png', false)).generateMipmaps).toBe(true);
+  });
+});
+
+describe('pixelLoaders', () => {
+  const base: ArtLoaders = { texture: async () => new Texture(), model: async () => new Object3D() };
+
+  it('pixelLoaders makes colour textures nearest with no mipmaps', async () => {
+    const sharp = pixelLoaders(base);
+    for (const url of ['art/original/rooms/w/s01/plate.webp', 'art/original/cards/worf/78.webp', 'art/original/rooms/w/s01/mask.webp']) {
+      const t = await sharp.texture(url, true);
+      expect([t.magFilter, t.minFilter, t.generateMipmaps]).toEqual([NearestFilter, NearestFilter, false]);
+    }
+  });
+
+  it('pixelLoaders leaves a depth map alone', async () => {
+    const t = await pixelLoaders(base).texture('art/original/rooms/w/s01/depth.png', false);
+    const plain = new Texture();
+    expect([t.magFilter, t.minFilter, t.generateMipmaps]).toEqual([plain.magFilter, plain.minFilter, plain.generateMipmaps]);
+  });
+
+  it('gives a streamed layer\'s surface hard pixels, and composes with leanLoaders', async () => {
+    const texture = new Texture();
+    texture.minFilter = LinearFilter;
+    const surface = pixelLoaders({ ...base, surface: () => ({ texture, draw: () => {}, dispose: () => {} }) }).surface!(8, 8, 'layer');
+    expect([surface.texture.magFilter, surface.texture.minFilter, surface.texture.generateMipmaps]).toEqual([NearestFilter, NearestFilter, false]);
+    // (a plate keeps its mips under leanLoaders; under both it has none)
+    const t = await pixelLoaders(leanLoaders(base)).texture('art/original/rooms/w/s01/plate.webp', true);
+    expect([t.magFilter, t.minFilter, t.generateMipmaps]).toEqual([NearestFilter, NearestFilter, false]);
   });
 });

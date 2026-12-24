@@ -47,6 +47,8 @@ export class BattleAssetHolder {
     private readonly changed: () => void,
     /** `art.space` while the art is on, else null: read as each battle starts (Plan 30 R16). */
     private readonly art: () => SpaceArt | null = () => null,
+    /** The original art set (Plan 36): the original's sheets drawn as hard pixels. */
+    private readonly sharp = false,
   ) {}
 
   /** Loads the set of a battle with these ships (CombatShip.type, one a ship), freeing the one before. Resolves once it is loaded, or dropped. */
@@ -60,7 +62,7 @@ export class BattleAssetHolder {
     const plate = space?.backdrops.includes(backdropPlate(scenario)) ? backdropPlate(scenario) : undefined;
     const packs = space ? spaceArtPacks(space, types) : [];
     try {
-      set = await loadBattleAssets(combat, { ...battleAssetList(combat, types), ...(plate ? { backdrop: plate } : {}), ...(space ? { art: packs } : {}) }, this.assets(), this.loaders);
+      set = await loadBattleAssets(combat, { ...battleAssetList(combat, types), ...(plate ? { backdrop: plate } : {}), ...(space ? { art: packs } : {}), ...(this.sharp ? { sharp: true } : {}) }, this.assets(), this.loaders);
     } catch (err) {
       // (a load its battle has already dropped fails silently: nothing is drawn from it either way)
       if (this.current !== entry) return;

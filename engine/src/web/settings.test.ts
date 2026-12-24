@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { KEY_MAP } from '../view/combat/controls';
 import { BINDABLE_ACTIONS, DEFAULT_KEYS } from '../view/combat/bindings';
-import { barSegments, DEFAULT_SETTINGS, levelFromBar, readSettings, SETTINGS_KEY, writeSettings } from './settings';
+import { artWord, barSegments, DEFAULT_SETTINGS, levelFromBar, needsArtReload, nextArt, readSettings, SETTINGS_KEY, startingArtSet, writeSettings } from './settings';
+import { SettingsRecord } from './settingsPort';
 
 const store = (o: Record<string, string>) => ({ getItem: (k: string) => o[k] ?? null });
 
@@ -99,5 +100,81 @@ describe('settings', () => {
     writeSettings({ setItem: (k, v) => { o[k] = v; } }, s);
     expect(readSettings(store(o))).toEqual(s);
     expect(readSettings(store(o)).threeD).toBe(false);
+  });
+
+  it('reads artSet and crt, defaulting to repainted and off', () => {
+    const read = (o: Record<string, unknown>) => {
+      const { artSet, crt } = readSettings(store({ [SETTINGS_KEY]: JSON.stringify(o) }));
+      return { artSet, crt };
+    };
+    expect(read({})).toEqual({ artSet: 'repainted', crt: false });
+    expect(read({ artSet: 'original', crt: true })).toEqual({ artSet: 'original', crt: true });
+    expect(read({ artSet: 'bogus', crt: 'yes' })).toEqual({ artSet: 'repainted', crt: false });
+  });
+
+  it('artWord names the three states', () => {
+    expect(artWord({ art: true, artSet: 'repainted' })).toBe('REPAINTED');
+    expect(artWord({ art: true, artSet: 'original' })).toBe('ORIGINAL');
+    expect(artWord({ art: false, artSet: 'original' })).toBe('OFF');
+  });
+
+  it('nextArt cycles REPAINTED, ORIGINAL, OFF', () => {
+    expect(nextArt({ art: true, artSet: 'repainted' }, true)).toEqual({ art: true, artSet: 'original' });
+    expect(nextArt({ art: true, artSet: 'original' }, true)).toEqual({ art: false, artSet: 'original' });
+    expect(nextArt({ art: false, artSet: 'original' }, true)).toEqual({ art: true, artSet: 'repainted' });
+    // (a game without the original art skips it)
+    expect(nextArt({ art: true, artSet: 'repainted' }, false)).toEqual({ art: false, artSet: 'repainted' });
+  });
+
+  it('needsArtReload only when the art is on and the set differs', () => {
+    expect(needsArtReload({ art: true, artSet: 'original' }, 'repainted')).toBe(true);
+    expect(needsArtReload({ art: false, artSet: 'original' }, 'repainted')).toBe(false);
+    expect(needsArtReload({ art: true, artSet: 'repainted' }, 'repainted')).toBe(false);
+  });
+
+  it('startingArtSet: ?artset= where given, else the kept set with the art on, else REPAINTED', () => {
+    expect(startingArtSet({ art: true, artSet: 'original' })).toBe('original');
+    expect(startingArtSet({ art: true, artSet: 'repainted' })).toBe('repainted');
+    // (the art off, kept or by ?art=0: no use for the original's pictures)
+    expect(startingArtSet({ art: false, artSet: 'original' })).toBe('repainted');
+    expect(startingArtSet({ art: true, artSet: 'original' }, undefined, true)).toBe('repainted');
+    // (?art=1 over a record with the art off)
+    expect(startingArtSet({ art: false, artSet: 'original' }, undefined, false)).toBe('original');
+    // (?artset= is taken as asked, the art on or off)
+    expect(startingArtSet({ art: false, artSet: 'repainted' }, 'original')).toBe('original');
+    expect(startingArtSet({ art: true, artSet: 'original' }, 'repainted', true)).toBe('repainted');
+  });
+
+  it('?artset overrides for one load and is not written back by another change', () => {
+    const o: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, artSet: 'repainted' }) };
+    const storage = { getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } };
+    const record = new SettingsRecord(() => storage, { artSet: 'original' });
+    expect(record.now.artSet).toBe('original');
+    record.change({ crt: true });
+    expect(record.now.artSet).toBe('original');
+    expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ artSet: 'repainted', crt: true });
+  });
+
+  it('an ART press is kept over ?artset, which stops applying (Plan 36 R9)', () => {
+    const o: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, artSet: 'repainted' }) };
+    const storage = { getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } };
+    const record = new SettingsRecord(() => storage, { artSet: 'original' });
+    record.change({ art: true, artSet: 'repainted' });
+    expect([record.now.artSet, JSON.parse(o[SETTINGS_KEY]!).artSet]).toEqual(['repainted', 'repainted']);
+    record.change({ artSet: 'original' });
+    expect([record.now.artSet, JSON.parse(o[SETTINGS_KEY]!).artSet]).toEqual(['original', 'original']);
+    // (and from then on it is the record's like any other field)
+    record.change({ crt: true });
+    expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ artSet: 'original', crt: true });
+  });
+
+  it('an ART press keeps ?art= unwritten while it keeps the set', () => {
+    const o: Record<string, string> = { [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, art: true, artSet: 'repainted' }) };
+    const storage = { getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } };
+    const record = new SettingsRecord(() => storage, { art: false });
+    record.change({ art: true, artSet: 'original' });
+    expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ art: true, artSet: 'original' });
+    record.change({ art: false, artSet: 'original' });
+    expect(JSON.parse(o[SETTINGS_KEY]!)).toMatchObject({ art: true, artSet: 'original' });
   });
 });

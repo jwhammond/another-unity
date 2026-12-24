@@ -18,7 +18,7 @@ const CODE_EXT = /\.(m?js|css|woff2?|svg)$/i;
 export const GAME_PAGE = '/play/afu/';
 export const SITE_PAGES = ['/', '/engineering/engine/', '/engineering/afu/', '/engineering/afu/characters/', '/engineering/afu/enterprise/', '/engineering/afu/tactical/', '/engineering/afu/missions/',
   ...['horst3', 'mertens', 'allanor', 'zoo', 'frigis', 'unity'].map(w => `/engineering/afu/missions/${w}/`), '/privacy/'];
-export const SHELL_ROOT = ['/index.html', `${GAME_PAGE}index.html`, '/icon.svg', '/manifest.webmanifest', ...SITE_PAGES.filter(p => p !== '/').map(p => `${p}index.html`)];
+export const SHELL_ROOT = ['/index.html', `${GAME_PAGE}index.html`, '/icon.svg', '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/manifest.webmanifest', ...SITE_PAGES.filter(p => p !== '/').map(p => `${p}index.html`)];
 
 /** The manifest's own name: always fetched from the network, so a new build is seen. */
 export const MANIFEST_PATH = '/au-manifest.json';
@@ -155,6 +155,8 @@ export interface Manifest {
   assets: { url: string; size: number }[];
   /** The deploy's sealed files (sources under games/unity/.sealed/): the worker opens each with the gate's key. check.bin isn't one (the page reads it to test a key). */
   sealed: string[];
+  /** The original art set's files (sources under art/original/, sealed or not: Plan 36). Each is in its own list too; "Download for offline" takes them only in ORIGINAL. */
+  original: string[];
 }
 
 /**
@@ -170,15 +172,22 @@ export function isSealedSource(source: string): boolean {
   return inSealedDir(source) && !source.replace(/\\/g, '/').endsWith('/.sealed/check.bin');
 }
 
+/** Whether a bundle file's source is one of the original art set's pictures (games/unity/art/original, or its sealed copy). */
+export function isOriginalArtSource(source: string): boolean {
+  return /(^|\/)games\/unity\/(\.sealed\/)?art\/original\//.test(source.replace(/\\/g, '/'));
+}
+
 /** Sorts a build's emitted files (paths relative to the output, no leading slash; `sources`, an asset's original files) into the manifest's lists. */
 export function buildManifest(version: string, files: readonly { path: string; size: number; sources?: readonly string[] }[]): Manifest {
   // (a page of the site is precached only once the build has it: the install fails on a missing file)
   const built = new Set(files.map(f => `/${f.path}`));
-  const m: Manifest = { version, shell: SHELL_ROOT.filter(u => !u.endsWith('/index.html') || built.has(u) || u === '/index.html'), data: [], assets: [], sealed: [] };
+  const m: Manifest = { version, shell: SHELL_ROOT.filter(u => !u.endsWith('/index.html') || built.has(u) || u === '/index.html'), data: [], assets: [], sealed: [], original: [] };
   for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
     const url = `/${f.path}`;
     if (url === MANIFEST_PATH || url === '/sw.js' || SHELL_ROOT.includes(url)) continue;
     if (f.sources?.some(isSealedSource)) m.sealed.push(url);
+    // (only a file built from the original set alone: Rollup gives one file for the same bytes from two places, and one the repainted set uses too is always taken)
+    if (f.sources?.length && f.sources.every(isOriginalArtSource)) m.original.push(url);
     const bucket = classify(url, { dev: false });
     if (bucket === 'shell') m.shell.push(url);
     else if (bucket === 'data') m.data.push(url);

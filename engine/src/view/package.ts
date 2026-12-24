@@ -335,6 +335,9 @@ const presentationSchema = z.object({
   }).strict().default({}),
 }).strict();
 
+/** presentation.yaml's `art` section on its own: what presentation.original.yaml's is checked against (originalArt.ts, Plan 36). */
+export const artSchema = presentationSchema.shape.art.removeDefault();
+
 /** presentation.yaml: what plays where, which the rules don't say. */
 export type PresentationConfig = z.infer<typeof presentationSchema>;
 /** One of the engine's own sounds, by what it marks. */

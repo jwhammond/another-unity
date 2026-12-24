@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment happy-dom
 import { IDBFactory } from 'fake-indexeddb';
-import { Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, Texture } from 'three';
+import { LinearFilter, LinearMipmapLinearFilter, Mesh, type MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Object3D, PerspectiveCamera, type PlaneGeometry, Scene, Texture } from 'three';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -2573,6 +2573,21 @@ contacts: { comms: [], lounge: [] }
       expect(card.position.y - (card.scale.y / 2)).toBeCloseTo(-365);
     });
 
+    it('in the original art set the plate and crew cards are hard pixels, and the crew have no repainted look or shadow (Plan 36)', async () => {
+      const shown = async (parts: Partial<SessionParts>) => {
+        const { s, draws } = await start(parts);
+        s.frame(0.1);
+        await settle();
+        s.frame(0.1);
+        const scene = draws.at(-1)!.scene;
+        const plate = (scene.getObjectByName('plate') as Mesh<PlaneGeometry, MeshBasicMaterial>).material.map!;
+        const card = scene.getObjectByName('card:data') as Mesh<PlaneGeometry, MeshBasicMaterial>;
+        return { plate: [plate.magFilter, plate.minFilter, plate.generateMipmaps], card: card.material.map!.magFilter, look: Object.hasOwn(card.material, 'onBeforeCompile'), shadow: scene.getObjectByName('shadow:data') !== undefined };
+      };
+      expect(await shown({ artSet: 'original' })).toEqual({ plate: [NearestFilter, NearestFilter, false], card: NearestFilter, look: false, shadow: false });
+      expect(await shown({})).toEqual({ plate: [LinearFilter, LinearMipmapLinearFilter, true], card: LinearFilter, look: true, shadow: true });
+    });
+
     describe('moving between stations (B5)', () => {
       /** The bridge's plate and the transporter's, which loads when the test says. */
       const twoStations = (): GamePackage => {
@@ -3612,6 +3627,154 @@ contacts: { comms: [], lounge: [] }
       const again = await Session.start(pkg(SHIP), { opening: false });
       expect([again.difficulty, again.stage.debugView.art]).toEqual([0, true]);
       vi.unstubAllGlobals();
+    });
+
+    describe('changing the art set (Plan 36)', () => {
+      it('choosing ORIGINAL when the game can be saved reloads', async () => {
+        const { record } = storage();
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        const settings = s.uiPort().settings!;
+        expect(settings.originalArt).toBe(true);
+        expect(settings.set({ art: true, artSet: 'original' })).toBe('reloading');
+        expect(reload).toHaveBeenCalledTimes(1);
+        // (kept first, so the page that comes up loads it)
+        expect(record()?.artSet).toBe('original');
+        vi.unstubAllGlobals();
+      });
+
+      it('a reload that could not write the game down stays, says so through the port, and can be asked again', async () => {
+        const { record } = storage();
+        let answer: (written: boolean) => void = () => {};
+        const reload = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        const settings = s.uiPort().settings!;
+        expect(settings.set({ art: true, artSet: 'original' })).toBe('reloading');
+        const outcome = settings.reloaded!();
+        // (a second press while the game is written down doesn't ask twice)
+        expect(settings.set({ art: true, artSet: 'original' })).toBe('reloading');
+        expect(reload).toHaveBeenCalledTimes(1);
+        answer(false);
+        await expect(outcome).resolves.toBe(false);
+        // (the choice stays kept for the next start)
+        expect(record()?.artSet).toBe('original');
+        expect(settings.set({ art: true, artSet: 'original' })).toBe('reloading');
+        expect(reload).toHaveBeenCalledTimes(2);
+        answer(true);
+        await expect(settings.reloaded!()).resolves.toBe(true);
+        vi.unstubAllGlobals();
+      });
+
+      it('choosing ORIGINAL mid-conversation keeps it for next time', async () => {
+        const { record } = storage();
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        s.store.say({ who: 'picard', name: 'Picard', text: 'Hm.' });
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'original' })).toBe('later');
+        expect(reload).not.toHaveBeenCalled();
+        expect(record()?.artSet).toBe('original');
+        // (another setting changed later is no reason to reload, though the kept set isn't the one loaded)
+        s.store.set({ subtitle: null });
+        expect(s.uiPort().settings!.set({ master: 0.2 })).toBeUndefined();
+        expect(reload).not.toHaveBeenCalled();
+        vi.unstubAllGlobals();
+      });
+
+      it('choosing ORIGINAL in a battle keeps it for next time', async () => {
+        storage();
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        s.world.state.ship.combat = {} as typeof s.world.state.ship.combat;
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'original' })).toBe('later');
+        expect(reload).not.toHaveBeenCalled();
+        vi.unstubAllGlobals();
+      });
+
+      it('choosing ORIGINAL while the autosave can\'t write keeps it for next time (Plan 36 R8)', async () => {
+        storage();
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        // (a screen change half done: idle, but nothing the autosave can write down)
+        s.world.state.pendingScreen = { to: 'hall', entrance: 'entry' };
+        expect(s.canAutosave).toBe(false);
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'original' })).toBe('later');
+        expect(reload).not.toHaveBeenCalled();
+        vi.unstubAllGlobals();
+      });
+
+      it('an ART press under ?artset is kept for the page the reload brings up (Plan 36 R9)', async () => {
+        const { record } = storage({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, artSet: 'repainted' }) });
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSetOverride: 'repainted', artSet: 'repainted', originalArt: true, reload, opening: false });
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'original' })).toBe('reloading');
+        expect(record()?.artSet).toBe('original');
+        vi.unstubAllGlobals();
+      });
+
+      it('no reload hook means later', async () => {
+        storage();
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, opening: false });
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'original' })).toBe('later');
+        // (and a game started without saying it has the original's file has no ORIGINAL)
+        const plain = await Session.start(pkg(SHIP), { opening: false });
+        expect(plain.uiPort().settings!.originalArt).toBe(false);
+        vi.unstubAllGlobals();
+      });
+
+      it('REPAINTED to OFF stays live', async () => {
+        storage();
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'repainted', originalArt: true, reload, opening: false });
+        expect(s.uiPort().settings!.set({ art: false })).toBeUndefined();
+        expect(s.stage.debugView.art).toBe(false);
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'repainted' })).toBeUndefined();
+        expect(s.stage.debugView.art).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+        vi.unstubAllGlobals();
+      });
+
+      it('leaving ORIGINAL for REPAINTED reloads; for OFF it doesn\'t', async () => {
+        storage({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, artSet: 'original' }) });
+        const reload = vi.fn(async () => true);
+        const s = await Session.start(pkg(SHIP), { artSet: 'original', originalArt: true, reload, opening: false });
+        expect(s.uiPort().settings!.set({ art: false, artSet: 'original' })).toBeUndefined();
+        expect(reload).not.toHaveBeenCalled();
+        expect(s.uiPort().settings!.set({ art: true, artSet: 'repainted' })).toBe('reloading');
+        expect(reload).toHaveBeenCalledTimes(1);
+        vi.unstubAllGlobals();
+      });
+
+      it('a ?artset override is not written back', async () => {
+        const { record } = storage({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, artSet: 'repainted' }) });
+        const s = await Session.start(pkg(SHIP), { artSetOverride: 'original', artSet: 'original', originalArt: true, opening: false });
+        expect(s.uiPort().settings!.get().artSet).toBe('original');
+        s.uiPort().settings!.set({ master: 0.2 });
+        expect(record()).toMatchObject({ master: 0.2, artSet: 'repainted' });
+        // (without the override, the stored set)
+        const again = await Session.start(pkg(SHIP), { opening: false });
+        expect(again.uiPort().settings!.get().artSet).toBe('repainted');
+        vi.unstubAllGlobals();
+      });
+
+      it('a hot reload in ORIGINAL keeps the original art', async () => {
+        storage();
+        const original = stringify({ art: { rooms: { room: { plate: 'art/original/rooms/mini/room/plate.webp', masks: [] } } } });
+        const next = (): GamePackage => {
+          const base = pkg({ 'presentation.original.yaml': original });
+          return { ...base, presentation: { ...base.presentation, art: { ...base.presentation.art, rooms: { room: { plate: 'art/rooms/mini/room/plate.webp', depth: 'art/rooms/mini/room/depth.webp', masks: [] } } } } };
+        };
+        const s = await Session.start(pkg(), { artSet: 'original', originalArt: true, artLoaders: { texture: async () => new Texture(), model: async () => new Object3D() }, log: () => {} });
+        s.reloadContent(next());
+        await run(s, 0.1);
+        expect(s.problems).toEqual([]);
+        expect(s.pkg.presentation.art.rooms.room).toEqual({ plate: 'art/original/rooms/mini/room/plate.webp', masks: [] });
+        // (in REPAINTED, the main file's)
+        const r = await Session.start(pkg(), { artSet: 'repainted', artLoaders: { texture: async () => new Texture(), model: async () => new Object3D() }, log: () => {} });
+        r.reloadContent(next());
+        await run(r, 0.1);
+        expect(r.pkg.presentation.art.rooms.room?.depth).toBe('art/rooms/mini/room/depth.webp');
+        vi.unstubAllGlobals();
+      });
     });
 
     it('hotspots and difficulty and assists read from the settings record', async () => {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { CanvasTexture, Color, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace } from 'three';
 import type { AstroMapArt } from '../ui/faces';
+import { sharpen } from './art';
 import { entryAt, layoutMap, MAP_WINDOW, type MapEntry, type MapFont, type MapInput, type MapLayout } from './astroLayout';
 import { measurer, paintMap, type Paint2D, type PaintSprite } from './astroPaint';
 import { ASTRO_FONT, textImage, type AstroFonts } from './bitmapText';
@@ -36,6 +37,8 @@ export interface AstroScene {
 export interface AstroSceneOptions {
   /** Makes the canvas the map is painted on (the browser's `document.createElement('canvas')`); a test passes its own, or none to only lay out. */
   makeCanvas?: (width: number, height: number) => HTMLCanvasElement | null;
+  /** The original art set (Plan 36): the map is shown as hard pixels. */
+  sharp?: boolean;
 }
 
 const browserCanvas = (width: number, height: number): HTMLCanvasElement | null => {
@@ -61,9 +64,12 @@ export function createAstroScene(options: AstroSceneOptions = {}): AstroScene {
   const texture = canvas ? new CanvasTexture(canvas) : null;
   if (texture) {
     texture.colorSpace = SRGBColorSpace;
-    texture.minFilter = LinearFilter;
-    texture.magFilter = LinearFilter;
-    texture.generateMipmaps = false;
+    if (options.sharp) sharpen(texture);
+    else {
+      texture.minFilter = LinearFilter;
+      texture.magFilter = LinearFilter;
+      texture.generateMipmaps = false;
+    }
   }
   const plane = new Mesh(new PlaneGeometry(2 * WINDOW_ASPECT, 2), new MeshBasicMaterial({ ...(texture ? { map: texture } : { color: 0x000000 }), toneMapped: false }));
   scene.add(plane);

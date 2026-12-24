@@ -46,9 +46,10 @@ import { SLOTS, saveName, type SaveSlots } from '../ui/saves';
 import { UiStore } from '../ui/store';
 import { BrowserPresenter } from '../view/browserPresenter';
 import { introPiece, loopFor, musicFor, screenAudio, type GamePackage } from '../view/package';
+import { withArtSet } from '../view/originalArt';
 import { FixedLoop } from '../view/loop';
 import { adminArtFromPresentation, facesFromPresentation, type AdminArt, type Faces } from '../ui/faces';
-import { artFromPresentation, artPicture, defaultLoaders, imageTexture, leanLoaders, shipArtFromPresentation, type ArtLoaders, type ArtSource, type ShipArt } from '../view/art';
+import { artFromPresentation, artPicture, defaultLoaders, imageTexture, leanLoaders, pixelLoaders, shipArtFromPresentation, type ArtLoaders, type ArtSource, type ShipArt } from '../view/art';
 import { areaViewport, loadShipPlate, pointerInViewport, PLATE_H, PLATE_W, type ShipPlate } from '../view/shipPlate';
 import { createSpaceView, type SpaceView } from '../view/space';
 import { hailStill, viewscreenImage, viewSheet } from './viewscreenImage';
@@ -70,7 +71,7 @@ import { exitCursorPort } from './exitCursor';
 import { astroFontsPort } from './astroFontsSession';
 import { addToPad, canEnergize, chooseRecommended, energizeAndArrive, moveToEquipment, moveToKit, removeFromPad, restoreTransporter, transporterRoom, clipDifficulty } from '../sim/transporter';
 import { BRIDGE_LOOK, BRIDGE_SHADOWS } from '../view/bridgeLook';
-import type { Settings } from './settings';
+import { needsArtReload, type ArtSet, type Settings } from './settings';
 import { FEEDBACK_SAVE_MAX, recentLines, type FeedbackGame, type FeedbackPort, type FeedbackTransport } from './feedback';
 import { CONSOLE_SOUNDS, pageStorage, SettingsRecord, type ConsoleSound, type SettingsOverrides, type SettingsPort } from './settingsPort';
 import type { AstroSelection, BridgeItemView, ShipPort } from './shipPort';
@@ -124,6 +125,21 @@ export interface SessionParts {
    * written back to it (Plan 32). Without it, the record's.
    */
   artOff?: boolean;
+  /**
+   * `?artset=original|repainted`: the art set for this page load (Plan 36), over the settings record's `artSet` and not written back to
+   * it, as `artOff` is, until the player presses ART (their choice is kept). Without it, the record's.
+   */
+  artSetOverride?: ArtSet;
+  /** The art set this package was loaded with (Plan 36: the app overlays presentation.original.yaml for ORIGINAL). Without it, REPAINTED. */
+  artSet?: ArtSet;
+  /** The game has presentation.original.yaml, so the PADD's ART offers ORIGINAL. */
+  originalArt?: boolean;
+  /**
+   * Starts the page again, into Continue (the app's: the autosave written, then a reload), to show a new art set, answering whether it
+   * does: false when the game couldn't be written down first, and the page stays (the new set then waits for the next start). Without
+   * it, a new set waits for the next start.
+   */
+  reload?: () => Promise<boolean>;
   /** ?panel=0: the HUD's own away-team bar even where the original's panel is published (art.panel). */
   panelOff?: boolean;
   /**
@@ -329,16 +345,19 @@ export class Session {
     const overrides: SettingsOverrides = {
       ...(parts.difficulty !== undefined ? { difficulty: clipDifficulty(parts.difficulty) } : {}),
       ...(parts.artOff !== undefined ? { art: !parts.artOff } : {}),
+      ...(parts.artSetOverride !== undefined ? { artSet: parts.artSetOverride } : {}),
     };
     this.settings = new SettingsRecord(pageStorage, overrides);
-    this.loaders = parts.artLoaders ?? (parts.lowRes ? leanLoaders(defaultLoaders) : defaultLoaders);
+    const loaders = parts.artLoaders ?? (parts.lowRes ? leanLoaders(defaultLoaders) : defaultLoaders);
+    // (the original art set's pixels are scaled up as hard squares: Plan 36)
+    this.loaders = this.sharp ? pixelLoaders(loaders) : loaders;
     this.battleAssets = new BattleAssetHolder(() => this.pkg.assets, {
       model: url => this.loaders.model(url),
       texture: (url, color) => this.loaders.texture(url, color),
       bytes: url => fetchBytes(url),
       // (the art's pictures, at half their size at a low resolution: Plan 30 R15)
       image: (bytes, type, size, o) => (parts.artImage ?? imageTexture)(bytes, type, parts.lowRes ? [Math.max(1, size[0] >> 1), Math.max(1, size[1] >> 1)] : size, o),
-    }, m => this.log('warn', m), () => this.store.bump(), () => (this.stage.debugView.art ? this.pkg.presentation.art.space ?? null : null));
+    }, m => this.log('warn', m), () => this.store.bump(), () => (this.stage.debugView.art ? this.pkg.presentation.art.space ?? null : null), this.sharp);
     // (prefers-reduced-motion, as the browser says it now: M8 spec §3.2)
     const motion = typeof globalThis.matchMedia === 'function' ? globalThis.matchMedia('(prefers-reduced-motion: reduce)') : null;
     this.combatView = new CombatViewHost(parts.combatView ?? (() => import('../view/combat/spaceScene')), m => this.log('warn', m), () => this.store.bump(), () => motion?.matches ?? false, () => this.settings.now.combat, parts.prepare);
@@ -379,6 +398,11 @@ export class Session {
   }
 
   private artFor: { pkg: GamePackage; source: ArtSource } | null = null;
+
+  /** The original art set is loaded (Plan 36): its textures are drawn as hard pixels, and the bridge crew without the repainted plate's look. */
+  private get sharp(): boolean {
+    return this.parts.artSet === 'original';
+  }
 
   /** The package's art (rebuilt when a hot swap changes the package). */
   private artSource(): ArtSource {
@@ -449,14 +473,14 @@ export class Session {
 
   /** A plate with its crew's cards stood on it (a card that doesn't load is left out; the plate still draws). */
   private async loadPlate(art: Extract<ShipArt, { kind: 'plate' }>, loaders: ArtLoaders): Promise<ShipSet> {
-    const plate = await loadShipPlate(art, loaders);
+    const plate = await loadShipPlate(art, loaders, { sharp: this.sharp });
     await Promise.all(art.crew.map(async c => {
       const card = this.artSource().card(`bridge.${c.object}`);
       if (!card) return;
       // (the idle animation, the start of the original's loop, when the card has one; `playCards` moves it to the talk one while it speaks)
       const idle = card.anims?.[BRIDGE_IDLE] !== undefined ? { anim: BRIDGE_IDLE, all: true, only: [BRIDGE_IDLE, BRIDGE_TALK] } : {};
-      // (set into the repainted plate: its edge, colours and shadow; bridgeLook.ts)
-      const look = { look: BRIDGE_LOOK, shadow: BRIDGE_SHADOWS[c.object] };
+      // (set into the repainted plate: its edge, colours and shadow; bridgeLook.ts. The original set's cards are the original's sprites, drawn as they were, with neither)
+      const look = this.sharp ? {} : { look: BRIDGE_LOOK, shadow: BRIDGE_SHADOWS[c.object] };
       await plate.placeCards([{ key: c.object, art: card, at: c.at, depth: c.depth, ...idle, ...look }]).catch((err: unknown) => this.log('warn', `the crew card of ${c.object} could not be loaded (${message(err)})`));
     }));
     return plate;
@@ -552,7 +576,7 @@ export class Session {
   /** The window layer for a plate: the picture, in a target the size of the window's box on the screen. Returns the draw hook, or null with no window. */
   private windowLayer(plate: ShipPlate, rect: [number, number, number, number], viewport: Viewport, step: number, hailing: boolean): (r: WebGLRenderer) => void {
     const loaders = this.loaders;
-    const space = (this.space ??= createSpaceView(1701, loaders, m => this.log('warn', m)));
+    const space = (this.space ??= createSpaceView(1701, loaders, m => this.log('warn', m), { sharp: this.sharp }));
     space.setBox(rect[2], rect[3]);
     const image = viewscreenImage(this.world, hailing);
     // (a caller with a repainted still shows it, placed as the original places the sprite; any other sprite plays its sheets, the
@@ -702,11 +726,17 @@ export class Session {
     this.changeSettings({ difficulty: clipDifficulty(level) });
   }
 
+  /** The art set's reload under way (Plan 36): true as the page goes, false when it stays. */
+  private artReload: Promise<boolean> | null = null;
+
   /**
    * Applies a change to the settings at once and keeps the record (less a field this load's URL overrides): the mixer's levels, the
    * running world's difficulty and assists, the art, the hotspot labels. The difficulty only while no team is away.
+   *
+   * A change of the art set to one this page didn't load (Plan 36) starts the page again where the autosave can write the game down
+   * first ('reloading'), and otherwise is kept for the next start ('later'): the reload never loses the player's progress.
    */
-  private changeSettings(change: Partial<Settings>): void {
+  private changeSettings(change: Partial<Settings>): 'reloading' | 'later' | void {
     if (change.difficulty !== undefined && change.difficulty !== this.level && !this.canChangeDifficulty) throw new Error('The difficulty can only be changed while no team is away.');
     // (the ticks not yet credited go at the old speed, as pauseBattle's do)
     if (change.assists !== undefined && this.world.battle) syncBattleClock(this.world, this.world.battle);
@@ -720,6 +750,19 @@ export class Session {
     // (shown, not set: setHotspotLabels would hand the change back here)
     showHotspotLabels(now.hotspots);
     this.store.bump();
+    // (only a change to the art: another setting must not reload because a set kept for later isn't the one loaded)
+    if (!('art' in change || 'artSet' in change) || !needsArtReload(now, this.parts.artSet ?? 'repainted')) return;
+    const reload = this.parts.reload;
+    if (!reload || !this.canAutosave) return 'later';
+    // (one at a time: a second press while the game is written down waits on the first; a page that stayed may be asked again)
+    this.artReload ??= (async () => (await reload()) === true)().catch((err: unknown) => {
+      this.log('warn', `The page could not start again for the new art set: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }).then(going => {
+      if (!going) this.artReload = null;
+      return going;
+    });
+    return 'reloading';
   }
 
   /** The sound levels (Plan 32): VOICES/EFFECTS is the voice and effect buses, MUSIC/BACKGROUND the music and ambience. `?mute` still silences the master. */
@@ -778,6 +821,8 @@ export class Session {
     return {
       get: () => structuredClone(this.settings.now),
       set: change => this.changeSettings(change),
+      reloaded: () => this.artReload ?? Promise.resolve(false),
+      originalArt: this.parts.originalArt === true,
       canChangeDifficulty: () => this.canChangeDifficulty,
       adminOpen: () => this.adminOpen,
       openAdmin: () => this.openAdmin(),
@@ -1386,7 +1431,7 @@ export class Session {
   }
 
   private astroMap(): AstroScene {
-    this.map ??= createAstroScene();
+    this.map ??= createAstroScene({ sharp: this.sharp });
     return this.map;
   }
 
@@ -2283,6 +2328,8 @@ export class Session {
    */
   reloadContent(pkg: GamePackage): void {
     try {
+      // (the new package is the main presentation's: ORIGINAL goes over it again, as the app's start does)
+      if (this.parts.artSet === 'original') pkg = withArtSet(pkg, 'original').pkg;
       this.pendingContent = { pkg, content: parseGame(pkg.files) };
       // (an older reload's problems are gone; "restart to play it" stays until this one is swapped in)
       if (!this.pendingRestart) this.problems = [];

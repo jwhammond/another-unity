@@ -203,11 +203,12 @@ export function AdminConsole({ settings, saves, store, art, fonts, measure, feed
   const close = () => settings.closeAdmin();
   const set = (change: Partial<Settings>) => {
     try {
-      settings.set(change);
+      return settings.set(change);
     } catch (err) {
       setNote(errorText(err));
+    } finally {
+      setRevision(r => r + 1);
     }
-    setRevision(r => r + 1);
   };
   /** A load, a save, a new game or quit: the console says why it was refused. */
   const run = async (what: () => Promise<void>, closing: boolean) => {
@@ -398,7 +399,7 @@ export function AdminConsole({ settings, saves, store, art, fonts, measure, feed
           </Control>
         )}
 
-        {page === 'settings' && <SettingsPage settings={settings} saves={saves} store={store} art={art} fonts={bitmap} set={set} setBar={setBar} say={setNote} grab={grab} run={run} feedback={feedback ? () => { beep(); feedbackBack.current = 'settings'; go('feedback'); } : undefined} />}
+        {page === 'settings' && <SettingsPage settings={settings} saves={saves} store={store} art={art} fonts={bitmap} originalArt={settings.originalArt} set={set} setBar={setBar} say={setNote} grab={grab} run={run} feedback={feedback ? () => { beep(); feedbackBack.current = 'settings'; go('feedback'); } : undefined} />}
         {page === 'feedback' && feedback && <FeedbackPage feedback={feedback} say={setNote} back={() => { beep(); go(feedbackBack.current); }} />}
 
         {(page === 'new' || page === 'quit') && (

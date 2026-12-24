@@ -352,6 +352,40 @@ describe('bindLoading', () => {
     expect(p.isWaiting).toBe(true);
   });
 
+  it('the title shows the art choice only with an original set', () => {
+    for (const art of [undefined, { word: 'REPAINTED' as const, next: () => {} }, { word: 'ORIGINAL' as const, next: () => {} }]) {
+      page();
+      document.querySelector('#loading')!.insertAdjacentHTML('beforeend', '<button class="lc-start">Start</button><button class="lc-art"></button>');
+      const p = bindLoading();
+      p.autostart = false;
+      p.art = art;
+      p.done();
+      expect(document.querySelector('#loading')!.classList.contains('au-loading-art')).toBe(art !== undefined);
+      if (art) expect(document.querySelector('.lc-art')!.textContent).toBe(art.word === 'ORIGINAL' ? 'Art: Original' : 'Art: Repainted');
+    }
+  });
+
+  it('pressing the title\'s art choice calls next', () => {
+    page();
+    document.querySelector('#loading')!.insertAdjacentHTML('beforeend', '<button class="lc-start">Start</button><button class="lc-art"></button>');
+    const p = bindLoading();
+    p.autostart = false;
+    const next = vi.fn();
+    p.art = { word: 'REPAINTED', next };
+    p.done();
+    const art = document.querySelector<HTMLButtonElement>('.lc-art')!;
+    // (Enter on it is its own, not a Start)
+    art.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(p.isWaiting).toBe(true);
+    art.click();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(p.isWaiting).toBe(true);
+    // (a pointer press leaves the focus on Start, where Enter starts the game)
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    art.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
   it('offerGameFiles without the screen does nothing', () => {
     document.body.innerHTML = '';
     expect(() => offerGameFiles(() => {})).not.toThrow();

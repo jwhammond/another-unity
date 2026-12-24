@@ -68,7 +68,8 @@ export function serviceWorker(): Plugin {
       const files = Object.values(bundle).map(f => ({
         path: f.fileName,
         size: f.type === 'chunk' ? Buffer.byteLength(f.code) : typeof f.source === 'string' ? Buffer.byteLength(f.source) : f.source.byteLength,
-        // (where an asset came from: the manifest's `sealed` list is the files built from games/unity/.sealed)
+        // (where an asset came from: the manifest's `sealed` list is the files built from games/unity/.sealed, and its `original` list the
+        // original art set's, from art/original sealed or not)
         sources: f.type === 'asset' ? f.originalFileNames : undefined,
       }));
       version = createHash('sha256').update(files.map(f => `${f.path}:${f.size}`).sort().join('\n')).digest('hex').slice(0, 12);

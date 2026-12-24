@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ALL_READINGS } from '../sim/talk';
 import type { AdminArt, Faces, TricorderArt } from './faces';
 import { AwayPanel } from './awayPanel';
+import { CrtOverlay } from './crt';
 import { PHASER_LABELS } from './panel';
 import { cursorCss, loadSpriteCursors, originalCursorSource, panelCursorSource, type CursorKey, type CursorSource, type SpriteCursors } from './cursors';
 import { hotspotLabels as hotspotLabelsNow, setHotspotLabels, useHotspotLabels } from './hotspotLabels';
@@ -234,6 +235,8 @@ export function GameUi({ ui }: { ui: UiSession }) {
           {state.message} <button onClick={() => ui.store.set({ message: null })}>OK</button>
         </div>
       )}
+      {/* (last, so the filter lies over everything the HUD draws) */}
+      <CrtOverlay on={ui.settings?.get().crt ?? false} />
     </div>
   );
 }

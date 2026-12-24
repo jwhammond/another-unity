@@ -47,6 +47,25 @@ A room can show a repainted plate (and a glTF model and crew cards) from `presen
 without art, and it is what shows when a layer is missing or fails to load (a warning in the console). `?art=0`, or the dev overlay's
 `art` checkbox, shows the greybox; `window.__au.art()` reports the plate, model, masks and cards of the current room.
 
+The PADD's ART setting can also show the original's own 640x480 pictures (Plan 36): with ORIGINAL chosen, the app puts
+`presentation.original.yaml`'s `art` over the main one as it starts (`withOriginalArt`: a room, card, portrait or icon entry replaced whole;
+a ship station field by field; combat's repaint and the console's HD pictures dropped; an entry the file lacks keeps its repainted art).
+A game without that file loads the repainted art. One set loads per start, so choosing ORIGINAL or leaving it writes the autosave and
+reloads into Continue where the game can be saved, and otherwise waits for the next start. `?artset=original` or `?artset=repainted`
+chooses the set for one load and is not written back, until the player presses ART: that choice is kept, and the parameter
+stops applying (the reload comes back without it).
+In ORIGINAL every picture from the art set is drawn with hard pixels (nearest filtering, no mipmaps), as are the ship's plates, the
+viewscreen's stills, tactical's original sheets and the astrogation map; the bridge crew's feathered look and shadow are off. The
+canvas itself is shown `image-rendering: pixelated` (`#game[data-art-set="original"]`, set by `main.ts` for the set loaded): its
+drawing buffer is a whole number of pixels and the frame seldom is, and the browser's stretch of it by that fraction of a pixel
+would smooth every picture (found by the Plan 36 screenshots: a room in ORIGINAL had 38,164 colours, 676 with it). The set
+is published by `npm run art -- original publish all` (`docs/unity-local.md`, "Original art").
+
+**CRT FILTER** (the PADD's SETTINGS > GAME page, off by default; `crt`) lays scanlines, a faint aperture mask and a vignette over the
+whole game frame, movies included, with either art set: one `div.au-crt` (`engine/src/ui/crt.tsx`, base.css), last in the HUD,
+`pointer-events: none`, so every click goes through it. One scanline per original row (480) when the frame is at least 1440 device
+pixels high, else one per two rows (240).
+
 - **Masks.** A room's `art.rooms.<id>.masks` are images cut from its plate, one per mask object, each with the rect it covers and a floor
   `depth`. The stage draws each as a transparent quad standing on the floor at that depth (no depth test: three draws them far to near), so
   a card standing behind a mask is drawn under it. A mask above the horizon is skipped, and a crew name tag hides while its card is fully
@@ -110,7 +129,10 @@ machine, so a second visit starts from disk and works with no network. It is reg
 - **Storage:** the page asks for `navigator.storage.persist()`; a refusal is only logged. Saves are in IndexedDB and are never touched by the worker.
 - **Download for offline:** `await __auCache.cacheAll(p => console.log(p))` fetches every game-data file and asset of the build's
   `au-manifest.json`, with progress (`done/total`, `bytes/totalBytes`). Production builds only. The manifest lists what the build emitted,
-  so local art is in it only if `games/unity/art` was there at build time.
+  so local art is in it only if `games/unity/art` was there at build time. The manifest's `original` list is the original art set's files
+  (built from `art/original/`, sealed or not, and from nothing else); they are fetched only when the kept art set is ORIGINAL
+  (`keptArtSet`, the `au.settings` record's `artSet`), or when `cacheAll(cb, 'original')` asks for them. Either way a picture the game
+  shows is kept as it is first used.
 - **Clear it:** `?sw=0` removes the worker and all `au-*` caches on that load (and doesn't register); the next load without it registers again.
   `__auCache.clear()` does the same from the console, or use the browser's "Clear site data".
 - **Behind a login** (docs/deploy.md): only a plain 200 of our own origin, not reached through a redirect and not HTML for a non-page file, is ever
@@ -131,8 +153,11 @@ plain `games/unity` as before, and the demo is never sealed. Code: `apps/web/src
 
 - **The import screen** (`importScreen.tsx`, shown by `gateFlow.ts` before the game loads) appears on the first start on a device with
   no key. On a desktop it takes the CD's folder (the CD drive itself will do), picked or dropped, or a disc image; a phone or tablet (a
-  coarse pointer) has no folders, so it takes a disc image from its Files app: an `.iso`, or a `.bin` (raw, 2352-byte sectors) with its
-  `.cue`. Only a few pieces of the CD are read, with `File.slice`, so a phone never loads the whole image. Nothing leaves the device.
+  coarse pointer) has no folders, so it takes a disc image from its Files app: an `.iso`, a `.bin` (raw, 2352-byte sectors) with its
+  `.cue`, or a `.zip` of the CD's files (the Internet Archive's DOSBox copy, say: stored or deflated entries, ZIP64 too). In a folder
+  or a zip the CD's root is wherever its shallowest `STTNG.ZIP` is, so a folder above the CD's will do. Only a few pieces of the CD are
+  read, with `File.slice` (a deflated zip entry is streamed through `DecompressionStream` up to the piece, fed only as it's read), so a
+  phone never loads the whole image. Nothing leaves the device.
 - **The key** is derived with WebCrypto from those pieces and proved by opening `check.bin`. A wrong folder or image says "These don't
   look like the A Final Unity CD."; a folder without the CD's files says so. The key is stored as a non-extractable `CryptoKey` in
   IndexedDB (`au-gate`), the worker is told, `navigator.storage.persist()` is asked for, and the game starts once the worker controls
@@ -168,11 +193,11 @@ plain `games/unity` as before, and the demo is never sealed. Code: `apps/web/src
   (Tactical's Combat Options up), while a warp is pending, while a line is said or a dialog is up, and while input is blocked; the Admin
   buttons then keep the held item (they drop it only when the console opens), and Esc with an item held lets go of it first, opening the console only on a second press.
 - **Settings record:** one `au.settings` JSON record in `localStorage` (`engine/src/web/settings.ts`), per browser and not in a save: master,
-  voices and music levels, text, art, hotspot labels, movies, 3D sound, difficulty, the combat assists, combat options (stars, resolution, radar,
-  detail) and the keys. **3D SOUND** (GAME tab, on by default; `threeD`) pans combat's effects by their ship's bearing from the camera
+  voices and music levels, text, art, the art set (`artSet`: `repainted` or `original`), hotspot labels, movies, the CRT filter (`crt`), 3D sound, difficulty, the combat assists, combat options (stars, resolution, radar,
+  detail) and the keys. **3D SOUND** (COMBAT tab since Plan 36, on by default; `threeD`) pans combat's effects by their ship's bearing from the camera
   (0.6 sin of the bearing, never past ±0.6, keeping the level: a mono effect is raised by √2 under the panner, so it is unity at the centre; the crew's cues and sounds at the camera stay centred); off, the mix is the original's mono,
   with no panner at all. It is read leniently (a bad field is its default, and a record from before 3D SOUND reads it as on) and folds in the old `au.difficulty`, `au.combatAssists` and
-  `au.hotspotLabels` once, where there is no record. `?mute`, `?art` and `?difficulty` override a load and are never written back. `?res` is not a setting: it is a device
+  `au.hotspotLabels` once, where there is no record. `?mute`, `?art`, `?artset` and `?difficulty` override a load and are never written back (an ART press writes the set chosen). `?res` is not a setting: it is a device
   parameter (`half` or `full` plates for this device, `apps/web/src/device.ts`), so the record never holds it.
 - **Saves:** nine slots and an autosave, kept in the browser (IndexedDB), plus Export and Import as a file. Saving,
   loading, importing and restarting are only possible while nothing is happening.
@@ -201,6 +226,7 @@ The game is at `/play/afu/`; `/` is the site's home page. An old link to `/` wit
 | `mute` | starts with the master volume at 0 |
 | `team=worf,crusher` | with `dev` and `start=`: the away team (by object id, the first leads) instead of game.yaml's |
 | `art=0` | the flat panels and greybox rooms, no art (the gameplay e2e specs run this way) |
+| `artset=original` | the original art set for this load (or `repainted`); the stored set otherwise (see Art). A game without `presentation.original.yaml` loads the repainted art |
 | `ship3d` | with `dev`: the 3D ship set where one is published (`art.ship[station].gltf`) |
 | `perf` | a bare `perf` (not `perf=82`, which is `npm run perf`'s) shows the frame-rate overlay on any build, with no `?dev`: see Perf overlay |
 | `sw=0` | no offline cache on this load: unregisters the worker and deletes its caches (see Offline cache) |

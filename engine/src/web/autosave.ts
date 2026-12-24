@@ -32,7 +32,8 @@ export interface AutosaveOptions {
  */
 export class Autosave {
   private due = true;
-  private busy = false;
+  /** The write under way, if one is: it answers whether the game was written. */
+  private writing: Promise<boolean> | null = null;
   private last: string;
   private timer: unknown = null;
   private lastWrite = 0;
@@ -50,9 +51,9 @@ export class Autosave {
   }
 
   private readonly onVisibility = (): void => {
-    if (this.env.document.visibilityState === 'hidden') this.flush();
+    if (this.env.document.visibilityState === 'hidden') void this.flush();
   };
-  private readonly onPageHide = (): void => this.flush();
+  private readonly onPageHide = (): void => void this.flush();
 
   start(): void {
     if (this.timer !== null) return;
@@ -70,10 +71,16 @@ export class Autosave {
     this.timer = null;
   }
 
-  /** The page is going (or may go): writes now if the game is idle, else at its next idle moment. */
-  flush(): void {
+  /**
+   * The page is going (or may go): writes now if the game is idle, else at its next idle moment. A write already under way may hold the
+   * game from before now, so it is waited for and the game written again. Answers whether this write was made: false for a game not
+   * idle now (it is still written at its next idle moment) and for a write that failed.
+   */
+  async flush(): Promise<boolean> {
+    while (this.writing) await this.writing;
+    // (due after the wait: the write waited for clears it as it finishes)
     this.due = true;
-    this.write();
+    return (await this.write()) ?? false;
   }
 
   /** One look: a screen change or the minute makes a write due, and a due write is made once the game is idle. */
@@ -87,16 +94,22 @@ export class Autosave {
     if (this.due) this.write(now);
   }
 
-  private write(now = Date.now()): void {
-    if (!this.due || this.busy || !this.target.canAutosave) return;
-    this.busy = true;
-    this.target.autosave().then(done => {
+  /** Undefined when no write was started (none due, one under way, or the game not idle). */
+  private write(now = Date.now()): Promise<boolean> | undefined {
+    if (!this.due || this.writing || !this.target.canAutosave) return undefined;
+    const writing = this.target.autosave().then(done => {
       if (done) {
         this.due = false;
         this.lastWrite = now;
         this.writes++;
       }
-    }, err => this.opts.onError?.(err)).finally(() => { this.busy = false; });
+      return done;
+    }, (err: unknown) => {
+      this.opts.onError?.(err);
+      return false;
+    }).finally(() => { this.writing = null; });
+    this.writing = writing;
+    return writing;
   }
 }
 

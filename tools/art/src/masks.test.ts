@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { decodePng, encodePng, type Rgba } from './image';
-import { aimPoint, animEntries, cutMask, findMasks, findProps, maskRect, publishMasks, scaledRect } from './masks';
+import { aimPoint, animEntries, cutMask, cutOriginalMask, findMasks, findProps, maskRect, propStill, publishMasks, scaledRect } from './masks';
 import { stripLayout } from './layer';
 import type { SpriteJson } from './sprites';
 
@@ -17,6 +17,29 @@ function solid(width: number, height: number, rgba: [number, number, number, num
   for (let i = 0; i < width * height; i++) data.set(rgba, i * 4);
   return { width, height, data };
 }
+
+describe('propStill', () => {
+  // (a strip of two 2x3 cells at `scale`: the first cell 10s, the second 200s)
+  const strip = (scale: number): Rgba => {
+    const img = solid(4 * scale, 3 * scale, [200, 200, 200, 255]);
+    for (let y = 0; y < 3 * scale; y++) for (let x = 0; x < 2 * scale; x++) img.data.set([10, 10, 10, 255], (y * img.width + x) * 4);
+    return img;
+  };
+
+  it('cuts frame 0, the first cell, at the strip\'s scale: 4 for a repainted card, 1 for the original\'s', () => {
+    for (const scale of [4, 1]) {
+      const still = propStill(strip(scale), [5, 5, 2, 3], [5, 5, 2, 3], scale);
+      expect([still.width, still.height]).toEqual([2 * scale, 3 * scale]);
+      expect(still.data.every((v, i) => v === (i % 4 === 3 ? 255 : 10))).toBe(true);
+    }
+    expect(propStill(strip(4), [5, 5, 2, 3], [5, 5, 2, 3]).width).toBe(8);
+  });
+
+  it('resamples it to the smaller rectangle a walker-type object is drawn in', () => {
+    const still = propStill(strip(1), [5, 5, 2, 3], [5, 6, 1, 2], 1);
+    expect([still.width, still.height]).toEqual([1, 2]);
+  });
+});
 
 describe('cutMask', () => {
   it('copies plate pixels where the mask is opaque and leaves the rest clear', () => {
@@ -42,6 +65,29 @@ describe('cutMask', () => {
     const cut = cutMask(solid(2560, 1920, [1, 2, 3, 255]), solid(2, 2, [0, 0, 0, 255]), [-1, 0, 2, 2]);
     expect(cut.data[3]).toBe(0);
     expect(cut.data[(0 * 8 + 7) * 4 + 3]).toBe(255);
+  });
+});
+
+describe('cutOriginalMask', () => {
+  it("cutOriginalMask copies pixels 1:1 with the frame's alpha", () => {
+    // (a 4x4 background whose every pixel is different)
+    const background: Rgba = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
+    for (let i = 0; i < 16; i++) background.data.set([i * 10, i * 10 + 1, i * 10 + 2, 255], i * 4);
+    // (a 2x2 frame, its bottom right pixel clear)
+    const frame = solid(2, 2, [0, 0, 0, 255]);
+    frame.data[3 * 4 + 3] = 0;
+    const cut = cutOriginalMask(background, frame, [1, 1, 2, 2]);
+    expect([cut.width, cut.height]).toEqual([2, 2]);
+    expect([...cut.data]).toEqual([
+      50, 51, 52, 255, 60, 61, 62, 255,
+      90, 91, 92, 255, 100, 101, 102, 0,
+    ]);
+  });
+
+  it('leaves what is outside the background clear', () => {
+    const cut = cutOriginalMask(solid(4, 4, [9, 9, 9, 255]), solid(2, 2, [0, 0, 0, 255]), [3, 3, 2, 2]);
+    expect([...cut.data.slice(0, 4)]).toEqual([9, 9, 9, 255]);
+    expect([...cut.data.slice(4)]).toEqual(new Array(12).fill(0));
   });
 });
 

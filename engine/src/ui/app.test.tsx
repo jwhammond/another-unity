@@ -675,3 +675,19 @@ describe('the original\'s panel (art.panel)', () => {
     expect(named(root, 'Combadge')!.disabled).toBe(false);
   });
 });
+
+describe('the CRT filter', () => {
+  it("the CRT overlay is the UI's last child when crt is on", () => {
+    const { store, input, root } = setup();
+    let crt = false;
+    const settings: SettingsPort = { ...consolePort(store), get: () => ({ ...structuredClone(DEFAULT_SETTINGS as Settings), crt }) };
+    act(() => render(<GameUi ui={{ store, input: () => input, settings }} />, root));
+    expect(root.querySelector('.au-crt')).toBeNull();
+    // (a changed setting shows on the store's next bump, as the session's own changes do)
+    crt = true;
+    act(() => store.bump());
+    // (with a window up, the overlay still comes after it)
+    act(() => store.set({ message: 'A made-up note.' }));
+    expect(root.querySelector('.au-hud')!.lastElementChild?.classList.contains('au-crt')).toBe(true);
+  });
+});

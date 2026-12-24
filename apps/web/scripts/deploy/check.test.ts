@@ -85,7 +85,7 @@ describe('deploy checks: the rest', () => {
 
 describe('deploy checks: the gate', () => {
   const SEALED_HEAD = new Uint8Array([0x41, 0x55, 0x47, 0x54, 1, ...new Array<number>(12).fill(7)]);
-  const manifest = (sealed: string[]): Manifest => ({ version: 'x', shell: [], data: [], assets: [], sealed });
+  const manifest = (sealed: string[]): Manifest => ({ version: 'x', shell: [], data: [], assets: [], sealed, original: [] });
   // (made-up files: what each starts with, and its hash)
   const heads: Record<string, Uint8Array> = {
     'assets/room-A.webp': SEALED_HEAD,

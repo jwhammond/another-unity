@@ -5,9 +5,9 @@ import { act } from 'preact/test-utils';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHECK_PLAINTEXT, deriveGateKey, deriveIvKey, seal } from './crypto';
 import { folderSource, rangeDigests } from './disc';
-import { ImportScreen, NOTES, WRONG_FILES } from './importScreen';
+import { ImportScreen, NOTES, UNSUPPORTED_ZIP, WRONG_FILES } from './importScreen';
 import type { GateParams } from './params';
-import { fakeFiles } from './testDisc';
+import { fakeFiles, makeZip } from './testDisc';
 
 // (made-up files, ranges and salt: no real gate parameters)
 const bytes = (n: number, k: number): Uint8Array => Uint8Array.from({ length: n }, (_, i) => (i * k + 7) & 255);
@@ -96,8 +96,58 @@ describe('ImportScreen', () => {
     const s = show();
     expect(s.folder).toBeNull();
     expect(s.image).not.toBeNull();
-    expect(s.image!.accept).toBe('.iso,.bin,.cue');
+    expect(s.image!.accept).toBe('.iso,.bin,.cue,.zip');
     expect(s.image!.multiple).toBe(true);
+  });
+
+  it('the image picker takes a .zip', () => {
+    for (const phone of [false, true]) {
+      window.matchMedia = ((q: string) => ({ matches: phone && q.includes('pointer: coarse'), media: q })) as unknown as typeof window.matchMedia;
+      const s = show();
+      expect(s.image!.accept.split(',')).toContain('.zip');
+      // (the lead doesn't say "Choose" too: the line below does)
+      expect(root.querySelector('.au-gate-lead')!.textContent).toBe(phone ? 'The game plays from your own copy.'
+        : "The game plays from your own copy: the CD's folder (the CD drive itself will do) or a disc image of it, picked or dropped here.");
+      const line = root.querySelector('[data-gate=forms]')!;
+      expect(line.textContent).toBe("Choose a disc image of the CD: an .iso, a .bin with its .cue, or a .zip of the CD's files (for example, the copy on the Internet Archive).");
+      const link = line.querySelector('a')!;
+      expect(link.textContent).toBe('Internet Archive');
+      expect(link.getAttribute('href')).toBe('https://archive.org/details/msdos_Star_Trek_The_Next_Generation_-_A_Final_Unity_1995');
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')!.split(' ')).toContain('noopener');
+      act(() => { render(null, root); });
+      root.remove();
+    }
+  });
+
+  it('a .zip the browser cannot read says so', async () => {
+    const s = show();
+    pick(s.image!, [new File([makeZip([{ name: 'cd/sttng.zip', data: bytes(10, 1) }, { name: 'cd/one.dat', data: disc['one.dat'], method: 12 }]) as BlobPart], 'copy.zip')]);
+    await vi.waitFor(() => expect(s.message()).toBe(UNSUPPORTED_ZIP));
+  });
+
+  it('a .zip without the files says so about the .zip', async () => {
+    const s = show();
+    pick(s.image!, [new File([makeZip([{ name: 'games/other.txt', data: bytes(10, 1) }]) as BlobPart], 'copy.zip')]);
+    await vi.waitFor(() => expect(s.message()).toBe("This .zip doesn't have the CD's files."));
+  });
+
+  it("a .zip the device can't read asks for the files again", async () => {
+    const s = show();
+    const file = new File([makeZip([{ name: 'cd/sttng.zip', data: bytes(10, 1) }]) as BlobPart], 'copy.zip');
+    // (as a file that's gone, or on a disc that can't be read: the read fails)
+    Object.defineProperty(file, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) });
+    pick(s.image!, [file]);
+    await vi.waitFor(() => expect(s.message()).toBe("The files couldn't be read. Try choosing them again."));
+  });
+
+  it('a .zip of the CD unlocks', async () => {
+    const onUnlocked = vi.fn();
+    const s = show({ onUnlocked });
+    // (the CD's root is where its STTNG.ZIP is)
+    const zip = makeZip([{ name: 'stunity/cd/sttng.zip', data: bytes(10, 1) }, ...Object.entries(disc).map(([name, data]) => ({ name: `stunity/cd/${name}`, data, method: 8 }))]);
+    pick(s.image!, [new File([zip as BlobPart], 'copy.zip')]);
+    await vi.waitFor(() => expect(onUnlocked).toHaveBeenCalledTimes(1));
   });
 
   it('without a worker the choices are disabled and the demo line shows', () => {

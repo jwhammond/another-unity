@@ -43,5 +43,15 @@
     "path": "tools/art/src/secrets.test.ts",
     "lineHash": "c0be26a81d7c2f2ef0f251d01f9a259e7b9317814494c4133c8e1cf8c4315a8b",
     "why": "tree: a made-up test config line (a placeholder LAN address and a made-up key): tools/art/src/secrets.test.ts:17"
+  },
+  {
+    "path": "apps/web/public/apple-touch-icon.png",
+    "blob": "af9ae66f272f6a693c5449ce3eb51dec9f2801d5",
+    "why": "tree: our own icon, drawn from apps/web/public/favicon.svg by tools/icons/make-favicons.ts"
+  },
+  {
+    "path": "apps/web/public/favicon.ico",
+    "blob": "a7bc5d884896a415960b936780ffaf82b9c8f278",
+    "why": "tree: our own icon, drawn from apps/web/public/favicon.svg by tools/icons/make-favicons.ts"
   }
 ]

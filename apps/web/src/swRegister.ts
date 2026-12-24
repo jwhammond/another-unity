@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The page's side of the offline cache: registers the worker, asks for persistent storage, and offers "Download for offline".
+import type { ArtSet } from '@another-unity/engine/web';
 import { MANIFEST_PATH, type Manifest } from './swRules';
 
 type Listener = () => void;
@@ -51,13 +52,38 @@ export async function clearOfflineCache(): Promise<void> {
   for (const name of await caches.keys()) if (name.startsWith('au-')) await caches.delete(name);
 }
 
+/**
+ * The art set a page without parameters starts with (Plan 36), as the engine has it (engine/src/web/settings.ts startingArtSet over
+ * readSettings: ORIGINAL only when it is kept, as 'original', and the art isn't kept off, as `false`). Read from the record itself: this
+ * file is in the loading screen's first script, which loads no engine.
+ */
+export function keptArtSet(storage: Pick<Storage, 'getItem'> | undefined = pageLocalStorage()): ArtSet {
+  try {
+    const record: unknown = JSON.parse(storage?.getItem('au.settings') ?? 'null');
+    if (record === null || typeof record !== 'object') return 'repainted';
+    const { art, artSet } = record as { art?: unknown; artSet?: unknown };
+    return artSet === 'original' && art !== false ? 'original' : 'repainted';
+  } catch {
+    return 'repainted';
+  }
+}
+
+function pageLocalStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface CacheProgress { done: number; total: number; bytes: number; totalBytes: number }
 
 /**
- * "Download for offline": fetches every file of the build's manifest (the game data and the media; the shell is already there).
- * The worker keeps each as it goes by, so this is only requests. Not available under the dev server (no manifest).
+ * "Download for offline": fetches every file of the build's manifest (the game data and the media; the shell is already there), but the
+ * original art set's only when `artSet` (by default the player's: keptArtSet) is ORIGINAL. The worker keeps each as it goes by, so this
+ * is only requests. Not available under the dev server (no manifest).
  */
-export async function cacheAll(onProgress?: (p: CacheProgress) => void): Promise<CacheProgress> {
+export async function cacheAll(onProgress?: (p: CacheProgress) => void, artSet: ArtSet = keptArtSet()): Promise<CacheProgress> {
   const res = await fetch(MANIFEST_PATH, { cache: 'no-store' });
   if (!res.ok) throw new Error('no manifest: only a production build can download for offline');
   const manifest = (await res.json()) as Manifest;
@@ -68,7 +94,9 @@ export async function cacheAll(onProgress?: (p: CacheProgress) => void): Promise
   // (a sealed file that no bucket takes, such as a .rgb, is in the sealed list only; the worker keeps it with the assets)
   const listed = new Set([...manifest.data, ...manifest.assets.map(a => a.url)]);
   const sealed = (manifest.sealed ?? []).filter(url => !listed.has(url)).map(url => ({ url, size: 0 }));
-  const list = [...manifest.data.map(url => ({ url, size: 0 })), ...manifest.assets, ...sealed];
+  // (the set not shown is left out: the original set's 1x pictures are fetched only for a player who plays with them)
+  const skipped = new Set(artSet === 'original' ? [] : manifest.original ?? []);
+  const list = [...manifest.data.map(url => ({ url, size: 0 })), ...manifest.assets, ...sealed].filter(item => !skipped.has(item.url));
   const p: CacheProgress = { done: 0, total: list.length, bytes: 0, totalBytes: list.reduce((n, a) => n + a.size, 0) };
   let next = 0;
   const lane = async (): Promise<void> => {

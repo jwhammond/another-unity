@@ -15,7 +15,7 @@ export type CardState =
   | { kind: 'talk' | 'idle' | 'end' | 'turn'; side: 'front' | 'left' | 'right' }
   | { kind: 'anim'; index: number };
 
-/** A card's pixels to the original's: art strips makes cards at 4x (tools/art CARD_SCALE). */
+/** A card's pixels to the original's where its animation gives no `scale`: art strips makes cards at 4x (tools/art CARD_SCALE). */
 const CARD_SCALE = 4;
 
 /** What ActorView.setCard shows. */
@@ -128,7 +128,7 @@ export class CardPlayer {
   }
 
   /** The frame to show now: which animation, which cell of its strip, the strip's uv rectangle, and where the feet are. */
-  frame(): { anim: number; index: number; uv: [number, number, number, number]; anchor: [number, number]; cell: [number, number] } | null {
+  frame(): { anim: number; index: number; uv: [number, number, number, number]; anchor: [number, number]; cell: [number, number]; scale: number } | null {
     const anims = this.card.anims ?? {};
     if (this.anim < 0 || !anims[this.anim]) return null;
     let a: CardAnim = anims[this.anim]!;
@@ -159,7 +159,7 @@ export class CardPlayer {
     const rows = Math.ceil(a.frames / columns);
     const col = index % columns;
     const row = Math.floor(index / columns);
-    return { anim: this.anim, index, uv: [col / columns, 1 - (row + 1) / rows, (col + 1) / columns, 1 - row / rows], anchor: a.anchor, cell: a.cell };
+    return { anim: this.anim, index, uv: [col / columns, 1 - (row + 1) / rows, (col + 1) / columns, 1 - row / rows], anchor: a.anchor, cell: a.cell, scale: a.scale ?? CARD_SCALE };
   }
 }
 
@@ -330,9 +330,9 @@ export class ActorView implements BeamTarget {
     texture.repeat.set(f.uv[2] - f.uv[0], f.uv[3] - f.uv[1]);
     texture.offset.set(f.uv[0], f.uv[1]);
     this.cardAnchor = [f.anchor[0], 1 - f.anchor[1]];
-    // (a cell is 4x the original's pixels)
+    // (a cell is `scale` times the original's pixels: 4x, or the original set's own pixels, 1)
     const m = this.metresPerPixel() ?? ACTOR_HEIGHT / 168;
-    this.cardBase = { width: (f.cell[0] / CARD_SCALE) * m, height: (f.cell[1] / CARD_SCALE) * (this.rowMetres ?? m) };
+    this.cardBase = { width: (f.cell[0] / f.scale) * m, height: (f.cell[1] / f.scale) * (this.rowMetres ?? m) };
     sprite.scale.set(this.cardBase.width, this.cardBase.height, 1);
     this.setDown(this.down);
   }

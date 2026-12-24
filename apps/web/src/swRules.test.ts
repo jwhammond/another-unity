@@ -14,6 +14,9 @@ describe('classify (production)', () => {
     expect(prod('/assets/boot-a1b2.js')).toBe('shell');
     expect(prod('/assets/unity-a1b2.css')).toBe('shell');
     expect(prod('/icon.svg')).toBe('shell');
+    expect(prod('/favicon.svg')).toBe('shell');
+    expect(prod('/favicon.ico')).toBe('shell');
+    expect(prod('/apple-touch-icon.png')).toBe('shell');
     expect(prod('/play/afu/')).toBe('shell');
     expect(prod('/play/afu/index.html')).toBe('shell');
     expect(prod('/engineering/')).toBe('shell');
@@ -124,12 +127,13 @@ describe('the manifest', () => {
       { path: 'assets/m.webm', size: 50 },
     ]);
     expect(m.version).toBe('v1');
-    expect(m.shell).toEqual(['/index.html', '/icon.svg', '/manifest.webmanifest', '/assets/a.css', '/assets/a.js']);
+    expect(m.shell).toEqual(['/index.html', '/icon.svg', '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/manifest.webmanifest', '/assets/a.css', '/assets/a.js']);
     expect(m.data).toEqual(['/assets/g.yaml']);
     const withPages = buildManifest('v1', [{ path: 'index.html', size: 3 }, { path: 'play/afu/index.html', size: 3 }, { path: 'engineering/engine/index.html', size: 3 }]);
-    expect(withPages.shell).toEqual(['/index.html', '/play/afu/index.html', '/icon.svg', '/manifest.webmanifest', '/engineering/engine/index.html']);
+    expect(withPages.shell).toEqual(['/index.html', '/play/afu/index.html', '/icon.svg', '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/manifest.webmanifest', '/engineering/engine/index.html']);
     expect(m.assets).toEqual([{ url: '/assets/b.webp', size: 5 }, { url: '/assets/m.webm', size: 50 }]);
     expect(m.sealed).toEqual([]);
+    expect(m.original).toEqual([]);
   });
 
   it('buildManifest lists the sealed files and not check.bin', () => {
@@ -146,6 +150,23 @@ describe('the manifest', () => {
     expect(m.sealed).toEqual(['/assets/content-Cd34.pack', '/assets/r-Ab12.webp', '/assets/v-Ef56.opus']);
     // (a sealed file is still in its bucket: the worker caches it as before and opens it as it serves it)
     expect(m.assets.map(a => a.url)).toContain('/assets/r-Ab12.webp');
+  });
+
+  it('the manifest tags the original set', () => {
+    const m = buildManifest('v1', [
+      { path: 'assets/x-Ab12.webp', size: 5, sources: ['../../games/unity/.sealed/art/original/rooms/zoo/s05/x.webp'] },
+      { path: 'assets/y-Cd34.webp', size: 5, sources: ['..\\..\\games\\unity\\art\\original\\cards\\y.webp'] },
+      // (the repainted set, and a folder that only starts so, are not)
+      { path: 'assets/r-Ef56.webp', size: 5, sources: ['../../games/unity/.sealed/art/rooms/zoo/s05/plate.webp'] },
+      { path: 'assets/o-Gh78.webp', size: 5, sources: ['../../games/unity/art/originals/o.webp'] },
+      // (one file for the same bytes in both sets: the repainted set needs it)
+      { path: 'assets/z-Ij90.webp', size: 5, sources: ['../../games/unity/art/original/rooms/z.webp', '../../games/unity/art/rooms/z.webp'] },
+      { path: 'assets/a.js', size: 1 },
+    ]);
+    expect(m.original).toEqual(['/assets/x-Ab12.webp', '/assets/y-Cd34.webp']);
+    // (still in its bucket, and sealed where its source is)
+    expect(m.assets.map(a => a.url)).toEqual(['/assets/o-Gh78.webp', '/assets/r-Ef56.webp', '/assets/x-Ab12.webp', '/assets/y-Cd34.webp', '/assets/z-Ij90.webp']);
+    expect(m.sealed).toEqual(['/assets/r-Ef56.webp', '/assets/x-Ab12.webp']);
   });
 
   it('never lets the build inline a file under .sealed, check.bin included (vite.config.ts assetsInlineLimit)', () => {
@@ -264,6 +285,13 @@ describe('sealed files (the gate)', () => {
     for (const [ext, type] of rules) expect(contentTypeFor(`/assets/x-ab12.${ext}`)).toBe(type);
     expect(contentTypeFor('/assets/room-ab12.json')).toBe('application/json');
     expect(contentTypeFor('/assets/thing-ab12.rgb')).toBe('application/octet-stream');
+  });
+
+  it('_headers keeps the favicons as long as the app icon', () => {
+    const headers = readFileSync(new URL('../deploy/_headers', import.meta.url), 'utf8');
+    const cache = (path: string) => new RegExp(`^${path.replace('.', '\\.')}\n  Cache-Control: (.+)$`, 'm').exec(headers)?.[1];
+    expect(cache('/icon.svg')).toBeDefined();
+    for (const p of ['/favicon.svg', '/favicon.ico', '/apple-touch-icon.png']) expect(cache(p), p).toBe(cache('/icon.svg'));
   });
 
   it('a locked file is a 403 that says so', async () => {

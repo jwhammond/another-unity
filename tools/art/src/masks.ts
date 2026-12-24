@@ -44,6 +44,27 @@ export function cutMask(plate: Rgba, maskFrame: Rgba, rect: MaskRect): Rgba {
 }
 
 /**
+ * The original set's cut (Plan 36): the background's own pixels in rect, 1:1, with the mask sprite's alpha as it is. What lies
+ * outside the background is clear.
+ */
+export function cutOriginalMask(background: Rgba, maskFrame: Rgba, rect: MaskRect): Rgba {
+  const [rx, ry, width, height] = rect;
+  const out: Rgba = { width, height, data: new Uint8Array(width * height * 4) };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const px = rx + x;
+      const py = ry + y;
+      if (px < 0 || py < 0 || px >= background.width || py >= background.height) continue;
+      const s = (py * background.width + px) * 4;
+      const o = (y * width + x) * 4;
+      out.data.set(background.data.subarray(s, s + 3), o);
+      out.data[o + 3] = x < maskFrame.width && y < maskFrame.height ? maskFrame.data[(y * maskFrame.width + x) * 4 + 3]! : 0;
+    }
+  }
+  return out;
+}
+
+/**
  * Where the original draws a sprite frame (graphics.cpp drawSprite, at scale 256): the sprite's own position (POSN)
  * replaces the object's on each axis where it isn't 0; left is the middle less half the width (integer division) and
  * top is the foot row less the height.
@@ -182,6 +203,11 @@ async function findSpriteObjects(dirs: { rawDir: string; imagesDir: string; game
   return out;
 }
 
+/** A mask's first frame, decoded: what `art masks` cuts the plate by and `original publish rooms` the background. */
+export async function maskFrame(mask: Pick<MaskObject, 'frame'>): Promise<Rgba> {
+  return decodePng(new Uint8Array(await readFile(mask.frame)));
+}
+
 /** The animation's phaser aim point, if it sets one: its `mouthPos` entry. */
 function mouthOf(entries: SpriteJson['entries']): { mouth?: [number, number] } {
   const m = entries.find(e => e.type === 'mouthPos');
@@ -247,6 +273,18 @@ export function scaledAbout(rect: MaskRect, origin: readonly [number, number], s
   const r2 = (v: number): number => Math.round(v * 100) / 100;
   const [x, y, w, h] = rect;
   return [r2(origin[0] + (x - origin[0]) * k), r2(origin[1] + (y - origin[1]) * k), r2(w * k), r2(h * k)];
+}
+
+/**
+ * A prop's still from its card's strip, `scale` strip pixels to the original's (4 for a repainted card, 1 for the original's own): frame 0, its first cell,
+ * `frame` big; a walker-type object is drawn smaller, at `drawn` (its card is resampled to that size).
+ */
+export function propStill(strip: Rgba, frame: MaskRect, drawn: MaskRect, scale = SCALE): Rgba {
+  const w = frame[2] * scale;
+  const h = frame[3] * scale;
+  const cell: Rgba = { width: w, height: h, data: new Uint8Array(w * h * 4) };
+  for (let y = 0; y < h; y++) cell.data.set(strip.data.subarray(y * strip.width * 4, (y * strip.width + w) * 4), y * w * 4);
+  return drawn[2] !== frame[2] || drawn[3] !== frame[3] ? areaResize(cell, drawn[2] * scale, drawn[3] * scale) : cell;
 }
 
 /** A rectangle of an image, in its pixels. */
@@ -316,7 +354,7 @@ export async function publishMasks(gameDir: string, screen: string, plate: Rgba,
     // (an object a prop draws is not cut from the plate as well: both would be mask.<object>.webp, and two entries for one object leave the
     // stage a quad it does not track, drawn in every room after; Mertens' cable masks are such sprites, the cable itself, with cards)
     for (const mask of masks.filter(m => !props.some(p => p.object === m.object))) {
-      const cut = cutMask(plate, decodePng(new Uint8Array(await readFile(mask.frame))), mask.rect);
+      const cut = cutMask(plate, await maskFrame(mask), mask.rect);
       const png = join(work, 'cut.png');
       await writeFile(png, encodePng(cut));
       const image = `${rel}/mask.${mask.object}.webp`;
@@ -410,13 +448,7 @@ export async function publishMasks(gameDir: string, screen: string, plate: Rgba,
     const size = webpSize(new Uint8Array(await readFile(p.source)));
     if (!size || (rect === p.rect && size.width === rect[2] * SCALE && size.height === rect[3] * SCALE)) await copyFile(p.source, join(gameDir, image));
     else {
-      // an animation's strip: frame 0, its first cell, is the still; a walker-type object is drawn smaller (its card is resampled to that size)
-      const strip = await readWebp(p.source);
-      const w = p.rect[2] * SCALE;
-      const h = p.rect[3] * SCALE;
-      let cell: Rgba = { width: w, height: h, data: new Uint8Array(w * h * 4) };
-      for (let y = 0; y < h; y++) cell.data.set(strip.data.subarray(y * strip.width * 4, (y * strip.width + w) * 4), y * w * 4);
-      if (rect !== p.rect) cell = areaResize(cell, rect[2] * SCALE, rect[3] * SCALE);
+      const cell = propStill(await readWebp(p.source), p.rect, rect);
       const dir = await mkdtemp(join(tmpdir(), 'prop-'));
       try {
         await writeFile(join(dir, 'cell.png'), encodePng(cell));

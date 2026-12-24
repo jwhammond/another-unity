@@ -66,6 +66,14 @@ import { publishTricorder } from './tricorder';
 import { adminPlates, publishAdmin } from './admin';
 import { iconRecipe, iconSource, newestIconRun, runIcon } from './icon';
 import { nearestResize } from './pixel';
+import { publishOriginalCards } from './original/cards';
+import { publishOriginalKit } from './original/kit';
+import { publishOriginalRooms } from './original/rooms';
+import { originalBridgeStrips, publishOriginalShip } from './original/ship';
+import { statusLines, type OriginalArt } from './original/status';
+import { ORIGINAL_YAML } from './original/target';
+import { parsePresentation } from '../../../engine/src/view/package';
+import { withOriginalArt } from '../../../engine/src/view/originalArt';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, '..');
@@ -208,7 +216,7 @@ async function publishPlate(cache: ReturnType<typeof artCache>, recipe: RepaintR
   return files;
 }
 
-const USAGE = 'usage: art doctor | art refs list [--season N] | art refs scan --season N --episode N [--every 20] | art refs grab [--manifest art/refs/ship.yaml] [--only id…] [--record] | art refs board [--manifest art/refs/ship.yaml] [--tag crew:riker] | art fetch [--model <id>] [--record] | art gen --prompt <text> [--seed N] [--size WxH] --out <file.png> | art bench [--runs 3] [--out art/bench/<date>-m5-pro.yaml] | art blender <script.py> [--params <json>] --out <file.glb> | art run <recipe.yaml> | art verify <recipe.yaml> | art batch <recipe.yaml…> | art post <recipe.yaml> [--run dir | --all] | art publish <recipe.yaml> | art card <object> <frame.png> | art align <plate.png> --screen <world.sNN> [--max-shift 2] | art masks <world.sNN> | art strips <object> [--sprite <file>] --upscale-only | art ship originals | art hail publish <name> | art ship build [bridge] | art ship publish [station] [--set] | art half | art sheet plate.<station> | art compare <file.yaml> [--family f] [--variant v] [--fresh] [--sheet-only] [--wait <minutes>] | art avatar <recipe.yaml> [--variant v|grab] [--sheet-only] [--base-only] | art avatars <recipe.yaml…> [--name crew.compare] | art icon <recipe.yaml…> [--variant v] [--sheet-only] [--name kit.compare] | art publish-kit | art panel publish | art bridge trial <recipe.yaml…> | art cursors publish | art tricorder publish | art phaser publish | art astro publish | art transporter publish | art sensor publish | art engineering publish | art holodeck publish';
+const USAGE = 'usage: art doctor | art refs list [--season N] | art refs scan --season N --episode N [--every 20] | art refs grab [--manifest art/refs/ship.yaml] [--only id…] [--record] | art refs board [--manifest art/refs/ship.yaml] [--tag crew:riker] | art fetch [--model <id>] [--record] | art gen --prompt <text> [--seed N] [--size WxH] --out <file.png> | art bench [--runs 3] [--out art/bench/<date>-m5-pro.yaml] | art blender <script.py> [--params <json>] --out <file.glb> | art run <recipe.yaml> | art verify <recipe.yaml> | art batch <recipe.yaml…> | art post <recipe.yaml> [--run dir | --all] | art publish <recipe.yaml> | art card <object> <frame.png> | art align <plate.png> --screen <world.sNN> [--max-shift 2] | art masks <world.sNN> | art strips <object> [--sprite <file>] --upscale-only | art ship originals | art hail publish <name> | art ship build [bridge] | art ship publish [station] [--set] | art half | art sheet plate.<station> | art compare <file.yaml> [--family f] [--variant v] [--fresh] [--sheet-only] [--wait <minutes>] | art avatar <recipe.yaml> [--variant v|grab] [--sheet-only] [--base-only] | art avatars <recipe.yaml…> [--name crew.compare] | art icon <recipe.yaml…> [--variant v] [--sheet-only] [--name kit.compare] | art publish-kit | art panel publish | art bridge trial <recipe.yaml…> | art cursors publish | art tricorder publish | art phaser publish | art astro publish | art transporter publish | art sensor publish | art engineering publish | art holodeck publish | art original publish rooms [--only <world.sNN>] | art original publish cards [--only <object>] | art original publish kit|ship|all | art original status';
 
 function run(cmd: string, args: string[]): Promise<{ code: number; out: string }> {
   return new Promise((resolve, reject) => {
@@ -323,6 +331,75 @@ async function benchCommand(cache: ReturnType<typeof artCache>, runs: number, ou
   writeFileSync(out, `# Numbers and ids only (Plan 14 Task 3). peakFootprint is /usr/bin/time -l's, in bytes.\n${stringify(benchFile)}`);
   log(`wrote ${out}`);
   for (const r of benchFile.results) log(`${r.case.padEnd(13)} ${r.candidate.padEnd(36)} ${r.flags.join(' ').padEnd(12)} ${r.seconds.toFixed(1).padStart(6)} s  ${(r.peakFootprint / 2 ** 30).toFixed(1)} GB`);
+  return 0;
+}
+
+/** The original art set's parts (Plan 36), in the order `art original publish all` publishes them. */
+const ORIGINAL_PARTS = ['rooms', 'cards', 'kit', 'ship'] as const;
+type OriginalPart = (typeof ORIGINAL_PARTS)[number];
+
+/** `art original publish <part>`: one part of the original art set, to games/unity/art/original and presentation.original.yaml. */
+async function publishOriginal(part: OriginalPart, only: string | undefined, log: (line: string) => void): Promise<number> {
+  const gameDir = join(REPO, 'games', 'unity');
+  const images = process.env.IMAGES_DIR;
+  const raw = process.env.RAW_DIR;
+  if (!images || (part === 'rooms' && !raw)) {
+    log(`art original publish ${part} needs IMAGES_DIR (e.g. ~/pcode/unity-raw/runs/images/media)${part === 'rooms' ? ' and RAW_DIR (e.g. ~/pcode/unity-raw/runs/export/raw)' : ''}`);
+    return 2;
+  }
+  if (part === 'rooms') {
+    // each room's background 1:1 and its masks cut from it
+    const screens = await publishOriginalRooms(gameDir, { imagesDir: images, rawDir: raw!, only });
+    log(`published the original set's ${screens.length} room${screens.length === 1 ? '' : 's'}: ${screens.join(', ')}`);
+    return 0;
+  }
+  if (part === 'cards') {
+    // the away team's animations and stills as the sprite's own pixels at 1x
+    const cards = await publishOriginalCards(gameDir, { imagesDir: images, only });
+    log(`published the original set's ${cards.length} card${cards.length === 1 ? '' : 's'}: ${cards.join(', ')}`);
+    return 0;
+  }
+  if (part === 'kit') {
+    // the portraits' heads and the icons as the game draws them (an icon cut from an MRG picture reads the game zip, GAMEDATA_DIR)
+    const kit = await publishOriginalKit(gameDir, { imagesDir: images, readGame: member => readZipMember(gameZip(), member) });
+    log(`published the original set's ${kit.files.length} kit pictures, for ${kit.portraits.length} portraits and ${kit.icons.length} icons`);
+    return 0;
+  }
+  // the ship: each station's original picture (art ship originals), the viewscreen's window at 1x, the hails, and the bridge crew's strips at 1x
+  let zip: string;
+  try {
+    zip = gameZip();
+  } catch (e) {
+    log(String(e instanceof Error ? e.message : e));
+    return 2;
+  }
+  const cache = artCache();
+  const main = parseYaml(readFileSync(join(gameDir, 'presentation.yaml'), 'utf8')) as { art?: { cards?: Record<string, unknown> } } | null;
+  const ship = parseYaml(readFileSync(join(gameDir, 'ship.yaml'), 'utf8')) as ShipYaml;
+  // (only the crew presentation.yaml has cards for: the original set replaces them)
+  const objects = ship.bridge.objects.filter(o => main?.art?.cards?.[`bridge.${o.object}`] !== undefined);
+  const crew = objects.length === 0 ? [] : await originalBridgeStrips(
+    { ...ship, bridge: { ...ship.bridge, objects } },
+    member => readZipMember(zip, member),
+    await spritePositions(ship, images),
+    decodePng(new Uint8Array(readFileSync(shipOriginal(cache, 'bridge')))),
+  );
+  const r = await publishOriginalShip(gameDir, { cache, crew });
+  log(`published the original set's ship: ${r.stations.length} stations (${r.stations.join(', ')}), ${r.hails.length} hails and ${r.crew.length} bridge crew cards`);
+  return 0;
+}
+
+/** `art original status`: how much of presentation.yaml the original set covers, by category, then the keys it lacks (no file's contents). */
+async function originalStatus(log: (line: string) => void): Promise<number> {
+  const gameDir = join(REPO, 'games', 'unity');
+  const main = parsePresentation(readFileSync(join(gameDir, 'presentation.yaml'), 'utf8'));
+  const path = join(gameDir, ORIGINAL_YAML);
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+  if (text === undefined) log(`no ${ORIGINAL_YAML} yet: art original publish all`);
+  // (checked as the engine checks it at load: a file it refuses is reported, not counted)
+  if (text !== undefined) withOriginalArt(main, text);
+  const original = ((text === undefined ? null : parseYaml(text)) as { art?: OriginalArt } | null)?.art ?? {};
+  for (const line of statusLines(main, original)) log(line);
   return 0;
 }
 
@@ -1258,6 +1335,21 @@ export async function runArt(argv: string[], log: (line: string) => void): Promi
     });
     log(`published the holodeck screen: ${written.length} files under games/unity/art/holodeck and art/fonts`);
     return 0;
+  }
+  if (cmd === 'original' && rest[0] === 'status' && rest.length === 1) return originalStatus(log);
+  if (cmd === 'original' && rest[0] === 'publish' && rest[1] !== undefined && (ORIGINAL_PARTS as readonly string[]).includes(rest[1])) {
+    // the original art set (Plan 36): the original's own pixels, to art/original and presentation.original.yaml
+    const part = rest[1] as OriginalPart;
+    const { values } = parseArgs({ args: rest.slice(2), options: part === 'rooms' || part === 'cards' ? { only: { type: 'string' } } : {} });
+    return publishOriginal(part, (values as { only?: string }).only, log);
+  }
+  if (cmd === 'original' && rest[0] === 'publish' && rest[1] === 'all' && rest.length === 2) {
+    // every part, in order, then what is still missing
+    for (const part of ORIGINAL_PARTS) {
+      const code = await publishOriginal(part, undefined, log);
+      if (code !== 0) return code;
+    }
+    return originalStatus(log);
   }
   if (cmd === 'publish-kit') {
     // the away team's portraits and the kit's icons, from the picks art avatar and art icon wrote (AVATAR_OUT), to the game's art/ (lossless WebP)

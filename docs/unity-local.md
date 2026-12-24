@@ -608,6 +608,49 @@ Results go to `$ART_CACHE/work/compare/<id>/`, the review sheet to `$ART_CACHE/w
 
 The state of every away room, the ship plates, the hails and the NPC cards is in `docs/unity-art-status.md`.
 
+### Original art (Plan 36)
+
+The PADD's SETTINGS > GAME page has **ART: REPAINTED / ORIGINAL / OFF** and **CRT FILTER: OFF / ON** (`docs/web.md`, "Art"). ORIGINAL
+draws the original game's own 640x480 pixels, with hard edges, wherever the remake shows a repaint. Those pictures are published from
+the data already on this machine, with no GPU and no model, into `games/unity/art/original/` (each at its repainted file's path with
+`art/` replaced by `art/original/`) and `games/unity/presentation.original.yaml`, which holds only an `art:` section. Both are
+git-ignored, like the rest of the art, and the gate seals them with it. Every file is lossless WebP, written only after a readback that
+matches it exactly.
+
+```sh
+export IMAGES_DIR=$HOME/pcode/unity-raw/runs/images/media RAW_DIR=$HOME/pcode/unity-raw/runs/export/raw
+export ART_CACHE=$HOME/pcode/unity-art-cache GAMEDATA_DIR=$HOME/pcode/unity-gamedata/cd
+npm run art -- original publish all                   # rooms, cards, kit, ship, in that order, then the status (about 13 minutes)
+npm run art -- original publish rooms [--only <world.sNN>]   # each background 1:1, and its layers cut from it at the masks' rects
+npm run art -- original publish cards [--only <object>]      # the away team's and the props' animations and stills, the sprite's frames at 1x
+npm run art -- original publish kit                   # the portraits' heads and the item icons
+npm run art -- original publish ship                  # the stations' pictures, the viewscreen's window, the hails, the bridge crew at 1x
+npm run art -- original status                        # covered and missing, by category, then the missing keys (names only)
+```
+
+- **The variables:** `IMAGES_DIR` for every part; `RAW_DIR` for the rooms (the masks' rects); `GAMEDATA_DIR` for the kit's icons cut
+  from MRG pictures and for the ship (the game zip); `ART_CACHE` for the ship (its decoded originals, `art ship originals` first).
+- **What it covers:** every `presentation.yaml` entry in `rooms`, `cards` (the bridge crew's `bridge.*` cards counted apart),
+  `portraits`, `icons`, the ship stations' `plate` and `window`, and the viewscreen's `hails`. On the publish of 23 Dec 2026: 75 rooms,
+  11 cards, 5 bridge crew, 119 portraits, 129 icons, 6 station pictures (5 plates and the viewscreen's window) and 15 hails, with
+  nothing missing: 1,175 files, 25 MiB.
+  An entry the original file lacks keeps its repainted art in ORIGINAL, and `original status` names it.
+- **After a repainted publish:** run `npm run art -- original publish all` again whenever the repainted set is republished
+  (`presentation.yaml`, the masks, the cards). The original set copies the repainted entries as they are at its own publish (a room's
+  masks and their rects, a prop's layout, a card's cells and timing) and only swaps the pictures, so a later repainted publish leaves it
+  out of step. `original status` won't tell you: it only reports keys that are missing, not entries that have gone stale.
+- **What it doesn't:** the interface (panel, cursors, tricorder, admin console, astrogation, transporter, sensor, engineering, holodeck,
+  fonts) is already the original's pixels at 4x nearest, so it has no second set. Tactical in ORIGINAL drops `art.space` and draws the
+  original's textures, sheets and console (the art-off path, Plan 30). The admin console's HD pictures are dropped too.
+- **Checks only by eye:** that the layers line up with the background, the away team stands at the right size and place, and nothing is
+  smoothed. Look at a room per world, the bridge, a conversation, the transporter and a hail with `?dev&artset=original` (and the CRT
+  filter on); `apps/web/e2e/unity-original-art.spec.ts` checks the PADD's controls, the filter and the reload, and skips without
+  `presentation.original.yaml`. A quick test for smoothing: a screenshot of a room in ORIGINAL holds a few hundred colours (the
+  palette, with the labels' and boxes' text); thousands mean something blends the pixels. That found the canvas's own stretch and the
+  viewscreen's window target (both fixed in Plan 36 Task 9).
+- **Offline:** the original set's files are in `au-manifest.json`'s `original` list, and "Download for offline" fetches them only for
+  a player who keeps ORIGINAL (`docs/web.md`, "Offline cache").
+
 ## Running the tests
 
 Three checks, from the repository root, with the environment exported as above (`RAW_DIR`, `GAMEDATA_DIR`, `IMAGES_DIR`, `ART_CACHE`):

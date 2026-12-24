@@ -10,11 +10,17 @@ import { DEFAULT_KEYS, soundKeys, type BindableAction } from '../view/combat/bin
 /** The battle's own options (the original's, ScummVM's detail and keys, are the port's settings here). */
 export interface CombatOptions { stars: boolean; resolution: 1 | 2; radar: boolean; detail: 'high' | 'medium' | 'low' }
 export type KeyBindings = Readonly<Record<BindableAction, string>>;
+/** Which pictures the art is (Plan 36): the repainted ones, or the original game's own pixels. */
+export type ArtSet = 'repainted' | 'original';
 
 export interface Settings {
   /** Each 0..1: `voices` is the voice and effects buses, `music` the music and ambience. */
   master: number; voices: number; music: number;
   text: boolean; art: boolean; hotspots: boolean; movies: boolean;
+  /** The set shown while `art` is on (kept while it is off). */
+  artSet: ArtSet;
+  /** The CRT filter over the screen (the port's). */
+  crt: boolean;
   /** 3D SOUND: combat's effects panned by their bearing from the camera (the port's; off is the original's mono mix). */
   threeD: boolean;
   difficulty: 0 | 1 | 2; assists: CombatAssists; combat: CombatOptions; keys: KeyBindings;
@@ -27,7 +33,7 @@ const LEGACY_ASSISTS = 'au.combatAssists';
 const LEGACY_HOTSPOTS = 'au.hotspotLabels';
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
-  master: 0.5, voices: 1, music: 1, text: true, art: true, hotspots: false, movies: true, threeD: true,
+  master: 0.5, voices: 1, music: 1, text: true, art: true, artSet: 'repainted', crt: false, hotspots: false, movies: true, threeD: true,
   difficulty: 1, assists: ORIGINAL_ASSISTS,
   combat: Object.freeze({ stars: true, resolution: 1, radar: true, detail: 'high' }),
   keys: DEFAULT_KEYS,
@@ -91,6 +97,8 @@ export function readSettings(storage: Pick<Storage, 'getItem'> | undefined): Set
     music: level(s.music, DEFAULT_SETTINGS.music),
     text: flag(s.text, DEFAULT_SETTINGS.text),
     art: flag(s.art, DEFAULT_SETTINGS.art),
+    artSet: s.artSet === 'repainted' || s.artSet === 'original' ? s.artSet : DEFAULT_SETTINGS.artSet,
+    crt: flag(s.crt, DEFAULT_SETTINGS.crt),
     hotspots: flag(hotspots, DEFAULT_SETTINGS.hotspots),
     movies: flag(s.movies, DEFAULT_SETTINGS.movies),
     threeD: flag(s.threeD, DEFAULT_SETTINGS.threeD),
@@ -113,6 +121,35 @@ export function writeSettings(storage: Pick<Storage, 'setItem'> | undefined, s: 
   } catch {
     // (no storage: the settings last for this page)
   }
+}
+
+/** What the PADD's ART box says. */
+export function artWord(s: Pick<Settings, 'art' | 'artSet'>): 'REPAINTED' | 'ORIGINAL' | 'OFF' {
+  if (!s.art) return 'OFF';
+  return s.artSet === 'original' ? 'ORIGINAL' : 'REPAINTED';
+}
+
+/** A press of the ART box: REPAINTED, ORIGINAL, OFF, and round again. A game with no original art skips ORIGINAL. */
+export function nextArt(s: Pick<Settings, 'art' | 'artSet'>, originalAvailable: boolean): Pick<Settings, 'art' | 'artSet'> {
+  if (!s.art) return { art: true, artSet: 'repainted' };
+  if (s.artSet === 'repainted' && originalAvailable) return { art: true, artSet: 'original' };
+  return { art: false, artSet: s.artSet };
+}
+
+/** Whether showing `next` needs the game started again: one set is loaded per start (turning the art off needs none). */
+export function needsArtReload(next: Pick<Settings, 'art' | 'artSet'>, loaded: ArtSet): boolean {
+  return next.art && next.artSet !== loaded;
+}
+
+/**
+ * The set a page starts with (Plan 36): `?artset=` (`override`) where given, else the kept set with the art on, else REPAINTED (with the
+ * art off the original's pictures aren't shown, so they aren't loaded). `artOff` is `?art=`'s, over the record's `art`.
+ * apps/web/src/swRegister.ts keptArtSet has the same rule for a page without parameters.
+ */
+export function startingArtSet(s: Pick<Settings, 'art' | 'artSet'>, override?: ArtSet, artOff?: boolean): ArtSet {
+  if (override !== undefined) return override;
+  const on = artOff === undefined ? s.art : !artOff;
+  return on ? s.artSet : 'repainted';
 }
 
 /** The sound bar's top and bottom (y, in the original's screen) and its range: the original's slider maps (244 - y) * 0x7fff / 162. */

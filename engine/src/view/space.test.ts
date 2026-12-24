@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BufferGeometry, Mesh, Texture, type Object3D } from 'three';
+import { BufferGeometry, LinearFilter, Mesh, type MeshBasicMaterial, NearestFilter, Texture, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { ArtLoaders } from './art';
 import { createSpaceView } from './space';
@@ -121,6 +121,21 @@ describe('createSpaceView', () => {
     const visibleHeight = 2 * -quad!.position.z * Math.tan((space.camera.fov * Math.PI) / 360);
     expect(visibleHeight).toBeCloseTo(240, 3);
     expect(quad!.scale.y).toBe(254);
+  });
+
+  it('a sharp view (the original art set, Plan 36) draws its frame as hard pixels', async () => {
+    const shown = async (sharp: boolean) => {
+      const space = createSpaceView(1, loaders(), () => {}, { sharp });
+      space.setBox(521, 240);
+      space.set({ kind: 'sprite', sprite: 'viewfere' }, 'art/original/ship/view/viewfere.webp');
+      await tick();
+      let quad: Mesh<never, MeshBasicMaterial> | undefined;
+      space.scene.traverse(c => { if ((c as Mesh).isMesh && c.scale.x === 530) quad = c as Mesh<never, MeshBasicMaterial>; });
+      const t = quad!.material.map!;
+      return [t.magFilter, t.minFilter, t.generateMipmaps];
+    };
+    expect(await shown(true)).toEqual([NearestFilter, NearestFilter, false]);
+    expect(await shown(false)).toEqual([LinearFilter, LinearFilter, false]);
   });
 
   it('a repainted still is drawn at 1/scale of its pixels with its bottom centre where the original puts the sprite', async () => {
