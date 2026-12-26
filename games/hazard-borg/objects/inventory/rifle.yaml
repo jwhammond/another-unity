@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id: rifle
+name: Phaser rifle
+screen: null
+inventory: true
+description: { text: "A phaser rifle: the hand phaser's power at a longer reach, braced at the shoulder. It hits harder at every setting." }

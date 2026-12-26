@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The medkit's lines (game.yaml rules.lines.medical): 2, used on someone unhurt; 15 + the member's place in `order`, treated.
+id: medical
+responses:
+  - { situation: 2, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: okafor, text: "Save the medkit. They'll be fine.", voice: hb_med_fine }] }
+  - { situation: 15, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: teague, text: "Thanks. Give me a moment and I'm back in it.", voice: hb_med_teague }] }
+  - { situation: 16, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: kesh, text: "Thank you. Systems... recovering.", voice: hb_med_kesh }] }
+  - { situation: 17, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: voss, text: "Ow. Okay. Okay, I'm good.", voice: hb_med_voss }] }
+  - { situation: 18, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: okafor, text: "Never been on this end of a hypospray before.", voice: hb_med_okafor }] }

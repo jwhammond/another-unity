@@ -1,0 +1,61 @@
+id: away.chamber
+markers:
+  arrival:
+    x: 0
+    z: 1.145
+  arrival.1:
+    x: 0.681
+    z: 1.331
+  arrival.2:
+    x: -0.681
+    z: 1.331
+  arrival.3:
+    x: 1.318
+    z: 1.551
+  spot.borg1:
+    x: -4.075
+    z: -4.132
+  spot.borg2:
+    x: 4.188
+    z: -2.926
+  spot.borg3:
+    x: 2.284
+    z: -4.841
+  node:
+    x: 0.636
+    z: -4.516
+pixelMetric:
+  kind: perspective
+  slope: 0.885714
+  horizonY: 150.968
+  meanScale: 199.314
+  topY: 300
+  metersPerPixel: 0.0125
+  floor:
+    - region: deck
+      points:
+        - x: 103
+          y: 300
+          scale: 132
+        - x: 537
+          y: 300
+          scale: 132
+        - x: 620
+          y: 358
+          scale: 183
+        - x: 620
+          y: 470
+          scale: 256
+        - x: 20
+          y: 470
+          scale: 256
+        - x: 20
+          y: 358
+          scale: 183
+regions:
+  deck: true
+world: away
+startup:
+  action:
+    verb: use
+    target: director

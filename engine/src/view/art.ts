@@ -61,6 +61,8 @@ export interface CardAnim {
   loop: boolean;
   /** The animation it falls into when it ends. */
   next?: number;
+  /** By frame, where the right hand is (fractions of a cell from its top left) when it holds a thing, else null. */
+  hand?: ([number, number] | null)[];
 }
 /** A crew member's card: its still, and when it has them, its animations. */
 export interface CardArt {
@@ -78,12 +80,19 @@ export interface PhaserArt {
   /** The crew the muzzles go by: the first ten objects of the ship world. */
   crew: string[];
   colours: BeamColours;
+  /** The phaser rifle's muzzles (as `muzzles`) and beam colours, where the crew have rifles. */
+  rifleMuzzles?: Muzzle[];
+  rifleColours?: BeamColours;
+  /** The beam's colours when anyone but the crew fires. */
+  otherColours?: BeamColours;
 }
 export interface ArtSource {
   room(screen: string): RoomArtUrls | undefined;
   card(object: string): CardArt | undefined;
   /** How a phaser shot is drawn, where the package has it. */
   phaser?(): PhaserArt | undefined;
+  /** An item's icon (art.icons), drawn in a crew member's hand when it uses or takes the item. */
+  icon?(object: string): string | undefined;
 }
 
 /** A plate's half-resolution variant: `plate.webp` is also published as `plate.half.webp` (1280x960 for 2560x1920), which phones load. */
@@ -142,6 +151,9 @@ export function artFromPresentation(config: PresentationConfig, assets: AssetInd
         muzzles: p.muzzles.map(([x, y, frame]) => ({ x, y, frame })),
         crew: p.crew,
         colours: { beam: hex(p.colours.beam), beamEdge: hex(p.colours.beamEdge), pulse: hex(p.colours.pulse), pulseEdge: hex(p.colours.pulseEdge) },
+        ...(p.rifleMuzzles ? { rifleMuzzles: p.rifleMuzzles.map(([x, y, frame]) => ({ x, y, frame })) } : {}),
+        ...(p.otherColours ? { otherColours: { beam: hex(p.otherColours.beam), beamEdge: hex(p.otherColours.beamEdge), pulse: hex(p.otherColours.pulse), pulseEdge: hex(p.otherColours.pulseEdge) } } : {}),
+        ...(p.rifleColours ? { rifleColours: { beam: hex(p.rifleColours.beam), beamEdge: hex(p.rifleColours.beamEdge), pulse: hex(p.rifleColours.pulse), pulseEdge: hex(p.rifleColours.pulseEdge) } } : {}),
       };
     },
     card: object => {
@@ -151,13 +163,17 @@ export function artFromPresentation(config: PresentationConfig, assets: AssetInd
       const anims: Record<number, CardAnim> = {};
       for (const [index, a] of Object.entries(c.anims)) {
         const animUrl = resolve(a.image);
-        if (animUrl !== undefined) anims[Number(index)] = { url: animUrl, frames: a.frames, ...(a.columns !== undefined ? { columns: a.columns } : {}), ...(a.scale !== undefined ? { scale: a.scale } : {}), cell: a.cell, anchor: a.anchor, delays: a.delays, loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}) };
+        if (animUrl !== undefined) anims[Number(index)] = { url: animUrl, frames: a.frames, ...(a.columns !== undefined ? { columns: a.columns } : {}), ...(a.scale !== undefined ? { scale: a.scale } : {}), cell: a.cell, anchor: a.anchor, delays: a.delays, loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}), ...(a.hand !== undefined ? { hand: a.hand } : {}) };
       }
       return {
         url, frames: c.frames, anchor: c.anchor,
         ...(c.pixelHeight !== undefined ? { pixelHeight: c.pixelHeight } : {}),
         ...(Object.keys(anims).length > 0 ? { anims } : {}),
       };
+    },
+    icon: object => {
+      const path = config.art.icons !== undefined && Object.hasOwn(config.art.icons, object) ? config.art.icons[object] : undefined;
+      return resolve(path);
     },
   };
 }

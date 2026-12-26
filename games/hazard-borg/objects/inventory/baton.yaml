@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id: baton
+name: Stun baton
+screen: null
+inventory: true
+description: { text: "A stun baton, for when a drone gets close enough to touch." }

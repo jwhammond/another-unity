@@ -1,0 +1,18 @@
+{
+  "name": "@another-unity/characters",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    "./cast": "./src/cast.ts"
+  },
+  "dependencies": {
+    "@another-unity/engine": "*",
+    "pngjs": "7.0.0",
+    "yaml": "^2.6.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/pngjs": "6.0.5"
+  }
+}

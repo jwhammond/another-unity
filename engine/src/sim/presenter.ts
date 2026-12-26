@@ -6,7 +6,11 @@ import type { StopSignal } from './stop';
 
 /** A visual effect that the simulation waits for. */
 export type Visual =
-  | { kind: 'phaserShot'; from: string; to: string }
+  | { kind: 'phaserShot'; from: string; to: string; weapon?: 'rifle' }
+  /** A grenade thrown from `from` to land at `to`, and its burst. */
+  | { kind: 'grenade'; from: string; to: string }
+  /** A blow struck by `from` on `to`, up close. */
+  | { kind: 'strike'; from: string; to: string }
   | { kind: 'beam'; objects: string[]; out: boolean; chodak: boolean };
 
 /** What the simulation asks of the outside world; each call resolves when the thing is done. */
@@ -110,14 +114,16 @@ export class HeadlessPresenter implements Presenter {
   }
 
   async anim(object: string, anim: AnimFx): Promise<void> {
-    const what = 'play' in anim ? `play ${anim.play}${anim.wait ? ' wait' : ''}` : 'stop' in anim ? 'stop' : `sprite ${anim.sprite}`;
+    const what = 'play' in anim ? `play ${anim.play}${anim.wait ? ' wait' : ''}` : 'stop' in anim ? 'stop' : 'crew' in anim ? `crew ${anim.crew}${anim.wait ? ' wait' : ''}` : `sprite ${anim.sprite}`;
     this.log.push(`anim ${object} ${what}`);
     if ('play' in anim && anim.wait) await this.clock.wait(30);
   }
 
   async show(visual: Visual): Promise<void> {
     this.log.push(visual.kind === 'phaserShot'
-      ? `phaser ${visual.from} -> ${visual.to}`
+      ? `${visual.weapon ?? 'phaser'} ${visual.from} -> ${visual.to}`
+      : visual.kind === 'grenade' ? `grenade ${visual.from} -> ${visual.to}`
+      : visual.kind === 'strike' ? `strike ${visual.from} -> ${visual.to}`
       : `beam ${visual.out ? 'out' : 'in'} ${visual.objects.join(',')}`);
     await this.clock.wait(1);
   }

@@ -33,6 +33,7 @@
     "editor:build": "npm run build -w @another-unity/editor",
     "editor:check": "tsx apps/editor/scripts/check.ts",
     "editor:new": "tsx apps/editor/scripts/newGame.ts",
+    "example:hazard-borg": "tsx apps/editor/scripts/hazardBorg.ts",
     "ci": "env -u RAW_DIR -u TRACES_DIR -u AUDIO_DIR -u IMAGES_DIR -u IMAGES_STATE_LOGS -u MOVIES_DIR -u TRACE_FILE -u WALK_DIR -u WALK_RUNS -u WALKBAD_DIR -u WALKSEED_DIR -u TRACELOAD_DIR -u WALKCOMBADGE_DIR -u GAMEDATA_DIR -u ART_CACHE -u BLENDER -u COMFY_URL -u JELLYFIN_ENV sh -c 'npx vitest run && npm run typecheck && npm run e2e'",
     "placement": "tsx tools/placement/src/cli.ts",
     "perf": "tsx apps/web/scripts/perf.ts",
@@ -45,7 +46,8 @@
     "backup": "tsx tools/backup/src/cli.ts",
     "publish:spdx": "tsx tools/publish/src/cli.ts spdx",
     "publish:scan": "tsx tools/publish/src/cli.ts scan",
-    "publish:snapshot": "tsx tools/publish/src/cli.ts snapshot"
+    "publish:snapshot": "tsx tools/publish/src/cli.ts snapshot",
+    "characters": "tsx tools/characters/src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

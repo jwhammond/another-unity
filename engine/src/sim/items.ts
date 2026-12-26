@@ -2,6 +2,7 @@
 import { runConversation } from './conversation';
 import { unlogged } from './talkLog';
 import { firePhaser, recover, toInt8 } from './phaser';
+import { strike, throwGrenade } from './weapons';
 import { R } from './result';
 import type { ActionContext, World } from './world';
 
@@ -13,6 +14,10 @@ export async function useAwayTeamItem(world: World, ctx: ActionContext, target: 
   const actor = world.walkerIdFor(ctx.who) ?? world.state.currentActor;
 
   if (item === items.phaser && world.obj(item).inventory) return firePhaser(world, actor, target, ctx);
+  // (this engine's own weapons, where the game has them)
+  if (item === items.rifle && world.obj(item).inventory) return firePhaser(world, actor, target, ctx, 'rifle');
+  if (item === items.grenade && world.obj(item).inventory) return throwGrenade(world, actor, target, ctx, item);
+  if (item === items.baton && world.obj(item).inventory) return strike(world, actor, target, ctx);
 
   const pd = world.state.phaser[target];
   const def = world.content.objects[target];

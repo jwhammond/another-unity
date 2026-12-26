@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { NONE, type RuleGroup } from '../content/types';
+import { NONE, type HitCause, type RuleGroup } from '../content/types';
 import { TICKS_PER_SECOND } from './clock';
 import { R } from './result';
 import { runList } from './rules';
@@ -25,13 +25,13 @@ export function recover(world: World, id: string): void {
 }
 
 /** collapse (awayteam.cpp:961-975): whatever the member was going to do is cancelled. */
-function collapse(world: World, id: string): void {
+function collapse(world: World, id: string, cause?: HitCause): void {
   world.halt(id);
-  world.bus.emit({ type: 'collapsed', id });
+  world.bus.emit({ type: 'collapsed', id, ...(cause ? { cause } : {}) });
 }
 
-/** firePhaser (awayteam.cpp:1219-1254). */
-export async function firePhaser(world: World, actor: string, target: string, ctx: ActionContext): Promise<number> {
+/** firePhaser (awayteam.cpp:1219-1254); the rifle (this engine's own) fires the same way, a point harder at each setting. */
+export async function firePhaser(world: World, actor: string, target: string, ctx: ActionContext, weapon?: 'rifle'): Promise<number> {
   const pd = world.state.phaser[target];
   const def = world.content.objects[target]?.phaser;
   const actorPd = world.state.phaser[actor];
@@ -43,7 +43,7 @@ export async function firePhaser(world: World, actor: string, target: string, ct
   // (the script took over)
   if (r & (R.WALKING | R.STOPPED)) return r;
 
-  await world.presenter.show({ kind: 'phaserShot', from: actor, to: target });
+  await world.presenter.show({ kind: 'phaserShot', from: actor, to: target, ...(weapon ? { weapon } : {}) });
   const setting = world.state.phaserSetting;
   const gtpUpTo = def.gtpUpTo ?? -1;
   const on = lists(world, target);
@@ -51,7 +51,7 @@ export async function firePhaser(world: World, actor: string, target: string, ct
 
   // (unlike other damage, these run with the shooter and the phaser, and a target reaching 0 is only stunned)
   if (setting >= def.damageFrom) {
-    pd.health = toInt8(pd.health - (setting - def.damageFrom + 1));
+    pd.health = toInt8(pd.health - (setting - def.damageFrom + 1 + (weapon === 'rifle' ? 1 : 0)));
     if (setting >= def.gtpFrom && gtpUpTo === -1) await runList(world, on.gtp ?? [], ctx, `${target}/phaser/gtp`);
     if (pd.health < 0) {
       await runList(world, on.kill ?? [], ctx, `${target}/phaser/kill`);
@@ -65,8 +65,8 @@ export async function firePhaser(world: World, actor: string, target: string, ct
   return (r & ~R.FAILOTHER) | R.DIDSOMETHING;
 }
 
-/** damageObject (awayteam.cpp:986-1009): damage from a script; negative damage heals. */
-export async function damageObject(world: World, id: string, damage: number): Promise<void> {
+/** damageObject (awayteam.cpp:986-1009): damage from a script; negative damage heals. `cause` is what did it, for the view (HitCause). */
+export async function damageObject(world: World, id: string, damage: number, cause?: HitCause): Promise<void> {
   const pd = world.state.phaser[id];
   const def = world.content.objects[id]?.phaser;
   if (!pd || !def) return;
@@ -80,13 +80,16 @@ export async function damageObject(world: World, id: string, damage: number): Pr
     await runList(world, on.kill ?? [], ctx, `${id}/phaser/kill`);
     if (!pd.stunned) {
       pd.regenAt = world.clock.now;
-      if (crew) collapse(world, id);
+      if (crew) collapse(world, id, cause);
     }
   } else if (pd.health <= def.threshold && !pd.stunned) {
     await runList(world, on.stun ?? [], ctx, `${id}/phaser/stun`);
     pd.stunned = true;
     pd.regenAt = world.clock.now;
-    if (crew) collapse(world, id);
+    if (crew) collapse(world, id, cause);
+  } else if (crew && damage > 0 && !pd.stunned) {
+    // (still standing: the view shows the hit)
+    world.bus.emit({ type: 'hurt', id, ...(cause ? { cause } : {}) });
   }
 }
 

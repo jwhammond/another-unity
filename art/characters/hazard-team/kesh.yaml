@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Hazard Team example (games/hazard-borg): Lieutenant Kesh of the example crew, in an away team's hazard suit.
+id: kesh
+name: Lieutenant Kesh
+role: Science officer, hazard team
+height: 1.8
+skin: '#8fa6a0'
+crest: '#4f6b66'
+human:
+  gender: 0.35
+  age: 0.5
+  muscle: 0.5
+  weight: 0.4
+  proportions: 0.75
+  race: { african: 0.2, asian: 0.5, caucasian: 0.3 }
+uniform: { style: hazard, department: '#1f6c7c' }

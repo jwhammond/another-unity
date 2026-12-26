@@ -151,6 +151,7 @@ export const effectSchema: z.ZodType<Effect> = z.lazy(() => z.union([
       ]),
       shot: z.literal(true).optional(),
       chodak: z.literal(true).optional(),
+      by: z.enum(['stun', 'beam', 'blast', 'blow']).optional(),
     }).strict(),
     ...stop,
   }).strict(),
@@ -364,6 +365,9 @@ export const gameRulesSchema = z.object({
     medicalTricorder: id.optional(),
     medkit: id.optional(),
     communicator: id.optional(),
+    rifle: id.optional(),
+    grenade: id.optional(),
+    baton: id.optional(),
   }).strict().optional(),
   lines: z.object({
     failLook: lineRef.optional(),
@@ -398,6 +402,7 @@ export const animFxSchema: z.ZodType<AnimFx> = z.union([
   z.object({ play: z.number().int().min(0), wait: z.literal(true).optional() }).strict(),
   z.object({ stop: z.literal(true) }).strict(),
   z.object({ sprite: z.number().int().min(0) }).strict(),
+  z.object({ crew: z.enum(['kneel', 'sit', 'stand', 'scan', 'reach', 'hail', 'stagger', 'point', 'pickup', 'treat', 'block']), wait: z.literal(true).optional() }).strict(),
 ]);
 
 const int = z.number().int();

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The engine's own lines (game.yaml rules.lines): what the team says when something doesn't work.
+id: lines
+responses:
+  - { situation: 1, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: kesh, text: "Nothing more to learn there.", voice: hb_line_look }] }
+  - { situation: 2, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: teague, text: "Not much for conversation, is it.", voice: hb_line_talk }] }
+  - { situation: 3, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: voss, text: "That won't do anything.", voice: hb_line_use }] }
+  - { situation: 4, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: kesh, text: "Those don't go together, sir.", voice: hb_line_other }] }
+  - { situation: 5, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: teague, text: "Hold your fire.", voice: hb_line_phaser }] }
+  - { situation: 6, key: 0, state: enabled, who: ['$anyone'], exchange: [{ speaker: kesh, text: "Nothing unusual on the tricorder.", voice: hb_line_tricorder }] }

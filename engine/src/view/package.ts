@@ -41,6 +41,10 @@ const presentationSchema = z.object({
     beamIn: z.string().optional(),
     beamOut: z.string().optional(),
     beamChodak: z.string().optional(),
+    /** This engine's own weapons: the phaser rifle's shot, a grenade thrown and bursting, a blow with the baton. */
+    rifle: z.string().optional(),
+    grenade: z.string().optional(),
+    strike: z.string().optional(),
   }).strict().default({}),
   /** The sounds the ship's screens make, by name (the sim's SHIP_CUES and the session's click cues; the lifter's SHIP_SOUNDS): stems of audio/sfx, music or voice files. */
   shipSounds: z.record(z.string()).optional(),
@@ -237,6 +241,11 @@ const presentationSchema = z.object({
       muzzles: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])),
       crew: z.array(z.string()),
       colours: z.object({ beam: z.string().regex(/^#[0-9a-f]{6}$/i), beamEdge: z.string().regex(/^#[0-9a-f]{6}$/i), pulse: z.string().regex(/^#[0-9a-f]{6}$/i), pulseEdge: z.string().regex(/^#[0-9a-f]{6}$/i) }).strict(),
+      /** The phaser rifle's table (as `muzzles`, from its own firing animations) and its beam's colours, where the crew have rifles. */
+      rifleMuzzles: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])).optional(),
+      rifleColours: z.object({ beam: z.string().regex(/^#[0-9a-f]{6}$/i), beamEdge: z.string().regex(/^#[0-9a-f]{6}$/i), pulse: z.string().regex(/^#[0-9a-f]{6}$/i), pulseEdge: z.string().regex(/^#[0-9a-f]{6}$/i) }).strict().optional(),
+      /** The beam's colours when anyone but the crew fires (a drone's, an enemy's disruptor), where they differ from the crew's. */
+      otherColours: z.object({ beam: z.string().regex(/^#[0-9a-f]{6}$/i), beamEdge: z.string().regex(/^#[0-9a-f]{6}$/i), pulse: z.string().regex(/^#[0-9a-f]{6}$/i), pulseEdge: z.string().regex(/^#[0-9a-f]{6}$/i) }).strict().optional(),
     }).strict().optional(),
     /**
      * The holodeck as the original has it (art holodeck publish): an indexed pack (holodeck.rm, then dialog.mrg's 31 entries, which frame the choice
@@ -286,6 +295,8 @@ const presentationSchema = z.object({
         loop: z.boolean().default(true),
         /** The animation it falls into when it ends (the original's jump), if it doesn't loop. */
         next: z.number().int().nonnegative().optional(),
+        /** By frame, where the right hand is (fractions of a cell from its top left) when it holds a thing, else null: an item's icon is drawn there. */
+        hand: z.array(z.tuple([z.number(), z.number()]).nullable()).optional(),
       }).strict()).default({}),
     }).strict()).default({}),
     /**

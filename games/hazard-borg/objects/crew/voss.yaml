@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id: voss
+name: Lieutenant Voss
+screen: null
+crew: true
+talk: "@team,20"
+phaser:
+  health: 7
+  threshold: 2
+  damageFrom: 1
+  gtpFrom: 4
+  on:
+    stun:
+      # (every drone shot does 2 against 7 health, so a member goes down on 1, below the threshold, where a medkit treats them)
+      - do:
+          - say: { who: teague, text: "Voss! Okafor, get to her!", voice: hb_teague_down_voss }

@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The objective. Touching it, or a shot at it, wakes the drones; while any drone stands it is shielded; once they are down a shot at
+# maximum overloads it (settings below maximum only make it flare: gtpUpTo).
+id: node
+name: Relay node
+screen: away.chamber
+at: node
+description: { text: "A vinculum relay node. It links this section of the cube to the Collective.", voice: hb_look_node }
+phaser:
+  health: 1
+  threshold: 0
+  damageFrom: 3
+  gtpFrom: 9
+  gtpUpTo: 2
+  on:
+    gtp:
+      - do:
+          - say: { who: kesh, text: "Not enough power to overload it. Maximum setting!", voice: hb_kesh_node_low }
+    stun:
+      - do: &overload
+          - flag: { set: node_down }
+          - alter: { object: node, anim: { play: 1 }, state: 1 }
+          - play: { sound: node_overload }
+          - say: { who: collective, text: "We are... the... Bo...", voice: hb_borg_dying }
+          - wait: { seconds: 1.5 }
+          - say: { who: kesh, text: "Relay node is down. This whole section just went deaf to the Collective.", voice: hb_kesh_win }
+          - say: { who: teague, text: "Good work, Hazard Team. Teague to Captain Rowan. The relay's down. Four to beam up.", voice: hb_teague_win }
+          - play: { sound: combadge }
+          - say: { who: rowan, text: "Well done, Commander. Stand by. Energizing.", voice: hb_rowan_win }
+          - react: { who: team, do: beamUp }
+          - wait: { seconds: 2.5 }
+          - screen: { to: $ship, gameOver: 3 }
+    kill:
+      - when: { flags: [{ flag: node_down, is: false }] }
+        do: *overload
+on:
+  look:
+    - when: { checks: [{ object: node, state: 1 }] }
+      do:
+        - say: { who: teague, text: "The relay node, dark and smoking.", voice: hb_look_node_dead }
+          stop: true
+  use:
+    - when: { other: tricorder }
+      do:
+        - say: { who: kesh, text: "The node's power core is shielded by the drones' link. A phaser at maximum would overload it, but they'll feel it the moment we try.", voice: hb_kesh_node_scan }
+          stop: true
+    - when: { flags: [{ flag: node_down, is: true }] }
+      do:
+        - say: { who: teague, text: "It's finished. Let's not stay for the funeral.", voice: hb_teague_node_done }
+          stop: true
+    # (the first touch or shot wakes the drones; the shot itself is spent on the shield)
+    - when: { flags: [{ flag: borg_awake, is: false }] }
+      do:
+        - flag: { set: borg_awake }
+        - play: { sound: drone_awaken }
+        - alter: { object: borg1, anim: { play: 1 } }
+        - alter: { object: borg2, anim: { play: 1 } }
+        - say: { who: collective, text: "We are the Borg. Your biological and technological distinctiveness will be added to our own. Resistance is futile.", voice: hb_borg_01 }
+        - say: { who: teague, text: "So much for quiet. Hazard Team, open fire!", voice: hb_teague_fight }
+        - play: { sound: borg_combat }
+          stop: true
+    - when: { other: phaser, flags: [{ flag: drones_down, atMost: 2 }] }
+      do:
+        - say: { who: kesh, text: "It's shielded while the drones are linked to it. Take them down first!", voice: hb_kesh_node_shielded }
+          stop: true
+    - when: { other: $none }
+      do:
+        - say: { who: teague, text: "Not with our bare hands. Phasers, full power.", voice: hb_teague_node_hands }
+          stop: true

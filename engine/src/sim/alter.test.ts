@@ -188,6 +188,14 @@ describe('alter', () => {
     expect(w.obj('panel').anim).toBe(-1);
   });
 
+  it('passes a crew action to the presenter, leaving the object\'s animation as it was', async () => {
+    const { w } = setup();
+    await exec(w, { object: 'panel', anim: { play: 2 } });
+    await exec(w, { object: 'panel', anim: { crew: 'kneel', wait: true } });
+    expect(w.obj('panel').anim).toBe(2);
+    expect(log(w)).toEqual(['anim panel play 2', 'anim panel crew kneel wait']);
+  });
+
   it('sets a new talk string and its voice', async () => {
     const { w } = setup();
     await exec(w, { object: 'panel', talk: '@chat,1', voice: 'v2' });

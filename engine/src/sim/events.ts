@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { MissingFx, ShipFx, Verb } from '../content/types';
+import type { HitCause, MissingFx, ShipFx, Verb } from '../content/types';
 import type { CueRequest, SoundRequest } from './combat/types';
 import type { PendingHail } from './state';
 
@@ -13,7 +13,10 @@ export type SimEvent =
   | { type: 'warning'; message: string }
   /** Content the export lacks was reached (M3 Decision 3): ScummVM would fail here. The trace records it. */
   | { type: 'missing'; kind: MissingFx['kind']; id: string }
-  | { type: 'collapsed'; id: string }
+  /** A crew member went down; `cause`, what put them down, where the damage said (HitCause). */
+  | { type: 'collapsed'; id: string; cause?: HitCause }
+  /** A crew member was hurt and is still on their feet (this engine's own, for the view: the original shows nothing). */
+  | { type: 'hurt'; id: string; cause?: HitCause }
   | { type: 'recovered'; id: string }
   | { type: 'reading'; world: string; group: number }
   | { type: 'hail'; hail: PendingHail }

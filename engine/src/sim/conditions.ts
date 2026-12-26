@@ -23,7 +23,7 @@ export function passesSkillCheck(rng: Rng, required: number, skills: number): bo
  * Whether the walker is further than dist from dest (object.cpp:1135-1137). On a screen with a pixel metric, in the
  * original's pixels: dist back in pixels at dest's row, where the lifter converted it.
  */
-function tooFar(world: World, from: Vec2, dest: Vec2, dist: number, px?: number): boolean {
+export function tooFar(world: World, from: Vec2, dest: Vec2, dist: number, px?: number): boolean {
   const p = screenPixels(world);
   if (!p) return distance(dest, from) > dist;
   const d = pixelAt(p, dest);

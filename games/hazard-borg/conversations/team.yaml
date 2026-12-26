@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Talking to the team (each crew member's `talk`): Kesh 10, Voss 20, Okafor 30, Teague 40. The leader asks; the member answers.
+id: team
+responses:
+  # (the menu lists a situation's responses last first: each member's are written in reverse)
+  # ---- Kesh ----
+  - situation: 10
+    key: 2
+    state: enabled
+    who: ['$anyone']
+    text: "Carry on."
+    voices: { teague: hb_ask_teague_carry, kesh: hb_ask_kesh_carry, voss: hb_ask_voss_carry, okafor: hb_ask_okafor_carry }
+    replier: { object: kesh }
+    replies: [{ text: "Aye, sir.", voice: hb_kesh_aye }]
+  - situation: 10
+    key: 1
+    state: enabled
+    who: ['$anyone']
+    text: "What happens when we touch it?"
+    voices: { teague: hb_ask_teague_touch, kesh: hb_ask_kesh_touch, voss: hb_ask_voss_touch, okafor: hb_ask_okafor_touch }
+    replier: { object: kesh }
+    replies: [{ text: "They wake. All of them. And the Borg adapt: after a shot or two, anything below maximum will just splash off their shields.", voice: hb_kesh_touch }]
+    next: 10
+  - situation: 10
+    key: 0
+    state: enabled
+    who: ['$anyone']
+    text: "What's our objective?"
+    voices: { teague: hb_ask_teague_objective, kesh: hb_ask_kesh_objective, voss: hb_ask_voss_objective, okafor: hb_ask_okafor_objective }
+    replier: { object: kesh }
+    replies: [{ text: "Overload the relay node. Without it, every drone in this section is cut off from the Collective.", voice: hb_kesh_objective }]
+    next: 10
+  # ---- Voss ----
+  - situation: 20
+    key: 1
+    state: enabled
+    who: ['$anyone']
+    text: "Carry on."
+    voices: { teague: hb_ask_teague_carry, kesh: hb_ask_kesh_carry, voss: hb_ask_voss_carry, okafor: hb_ask_okafor_carry }
+    replier: { object: voss }
+    replies: [{ text: "Sir.", voice: hb_voss_sir }]
+  - situation: 20
+    key: 0
+    state: enabled
+    who: ['$anyone']
+    text: "Ready, Lieutenant?"
+    voices: { teague: hb_ask_teague_ready, kesh: hb_ask_kesh_ready, voss: hb_ask_voss_ready, okafor: hb_ask_okafor_ready }
+    replier: { object: voss }
+    replies: [{ text: "Always. I've got the two on the left. Say the word.", voice: hb_voss_ready }]
+    next: 20
+  # ---- Okafor ----
+  - situation: 30
+    key: 1
+    state: enabled
+    who: ['$anyone']
+    text: "Carry on."
+    voices: { teague: hb_ask_teague_carry, kesh: hb_ask_kesh_carry, voss: hb_ask_voss_carry, okafor: hb_ask_okafor_carry }
+    replier: { object: okafor }
+    replies: [{ text: "Will do.", voice: hb_okafor_willdo }]
+  - situation: 30
+    key: 0
+    state: enabled
+    who: ['$anyone']
+    text: "How's everyone holding up?"
+    voices: { teague: hb_ask_teague_status, kesh: hb_ask_kesh_status, voss: hb_ask_voss_status, okafor: hb_ask_okafor_status }
+    replier: { object: okafor }
+    replies: [{ text: "All in one piece. If anyone goes down, get me to them, or get the medkit to them.", voice: hb_okafor_status }]
+    next: 30
+  # ---- Teague ----
+  - situation: 40
+    key: 0
+    state: enabled
+    who: ['$anyone']
+    text: "Orders, Commander?"
+    voices: { teague: hb_ask_teague_orders, kesh: hb_ask_kesh_orders, voss: hb_ask_voss_orders, okafor: hb_ask_okafor_orders }
+    replier: { object: teague }
+    replies: [{ text: "The node. Then home. Nobody gets left in an alcove.", voice: hb_teague_orders }]

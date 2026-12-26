@@ -110,6 +110,13 @@ export interface ActFx {
   at?: string;
 }
 
+/**
+ * What hurt someone, for how the view shows it: a stun beam (they slump), a weapon's beam (the fall from a shot), a blast (thrown back
+ * off their feet) or a blow (knocked down). This engine's own: the original's damage has no cause.
+ */
+export type HitCause = 'stun' | 'beam' | 'blast' | 'blow';
+export const HIT_CAUSES: readonly HitCause[] = ['stun', 'beam', 'blast', 'blow'];
+
 /** ReactionBlock (object.cpp:1465-1620). */
 export interface ReactFx {
   /** Whoever is acting, the team here, one active member at random, or an object (brought here). */
@@ -120,6 +127,8 @@ export interface ReactFx {
    * (beam_type, object.cpp:1523-1524); the lifter sets the one that matters for `do`.
    */
   shot?: true;
+  /** What does the damage, stun or kill (HitCause): a stun is a stun beam and a shot a weapon's beam unless this says otherwise. */
+  by?: HitCause;
   /** The beams use the Chodak transporter effect (the same bit as `shot`). */
   chodak?: true;
 }
@@ -493,6 +502,10 @@ export interface ItemRoles {
   medicalTricorder?: string;
   medkit?: string;
   communicator?: string;
+  /** This engine's own weapons: a phaser rifle (a harder shot), a grenade (a blast round where it lands) and a stun baton (a blow, up close). */
+  rifle?: string;
+  grenade?: string;
+  baton?: string;
 }
 
 /** The fixed lines (sayFailure, the medical items and advice: awayteam.cpp:424-462, 1256-1310; talk.cpp:303). */
@@ -529,7 +542,10 @@ export type ShipFx =
   | { computer: 'record' | 'hide' | 'show'; entry: number }
   | { universe: { object: string; x: number; y: number; z: number; speed?: number } };
 
-export type AnimFx = { play: number; wait?: true } | { stop: true } | { sprite: number };
+/** What a scene can ask a crew member's card to do, from whichever way it faces (view/crewAnims.ts CREW_POSE); `stand` gets up from kneeling or sitting. */
+export type CrewAction = 'kneel' | 'sit' | 'stand' | 'scan' | 'reach' | 'hail' | 'stagger' | 'point' | 'pickup' | 'treat' | 'block';
+export const CREW_ACTIONS: readonly CrewAction[] = ['kneel', 'sit', 'stand', 'scan', 'reach', 'hail', 'stagger', 'point', 'pickup', 'treat', 'block'];
+export type AnimFx = { play: number; wait?: true } | { stop: true } | { sprite: number } | { crew: CrewAction; wait?: true };
 
 /** One tricorder reading's computer entry (computer.db), as the viewer pages through them. */
 export interface ReadingPage {

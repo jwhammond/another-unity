@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { CapsuleGeometry, Group, Mesh, MeshStandardMaterial, Sprite, SpriteMaterial, type Texture } from 'three';
-import type { Vec2 } from '../content/types';
+import type { CrewAction, HitCause, Vec2 } from '../content/types';
 import type { CardAnim, CardArt } from './art';
 import { setDissolve, type BeamTarget, type SparkleFrame } from './beam';
 import type { Walker } from './walker';
+import { CREW_DOWN, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, RIFLE } from './crewAnims';
+
+export { CREW_DOWN, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, FIRE_PHASER } from './crewAnims';
 
 export const ACTOR_HEIGHT = 1.8;
 const RADIUS = 0.3;
 
 /** What a card is doing: it picks the animation by R8. */
 export type CardState =
-  | { kind: 'walk'; dir: number }
-  | { kind: 'stand'; dir: number }
+  | { kind: 'walk'; dir: number; armed?: boolean }
+  | { kind: 'run'; dir: number }
+  | { kind: 'stand'; dir: number; armed?: boolean }
   | { kind: 'talk' | 'idle' | 'end' | 'turn'; side: 'front' | 'left' | 'right' }
   | { kind: 'anim'; index: number };
 
@@ -35,8 +39,6 @@ export interface CardSpec {
 const WALK = 0;
 const STOP_WALKING = 24;
 const TALK = { front: 0x1e, right: 0x25, left: 0x2f };
-/** awayteam.cpp:929: a crew member fires with this animation plus the direction it fires in (12 to 23, of which seven are played). */
-export const FIRE_PHASER = 12;
 const IDLE = { front: 0x20, right: 0x24, left: 0x2e };
 const END = { front: 0x4d, right: 0x21, left: 0x1b };
 const TURN = { right: 0x29, left: 0x2a };
@@ -53,8 +55,9 @@ export function clockDirection(dxNdc: number, dyNdc: number): number {
 /** The animation a state plays, before any fallback. */
 export function animFor(state: CardState): number {
   switch (state.kind) {
-    case 'walk': return WALK + (((state.dir % 12) + 12) % 12);
-    case 'stand': return STOP_WALKING + Math.floor((((state.dir % 12) + 12) % 12) / 2);
+    case 'walk': return (state.armed ? RIFLE.walk : WALK) + (((state.dir % 12) + 12) % 12);
+    case 'run': return CREW_RUN + (((state.dir % 12) + 12) % 12);
+    case 'stand': return (state.armed ? RIFLE.stand : STOP_WALKING) + Math.floor((((state.dir % 12) + 12) % 12) / 2);
     case 'talk': return TALK[state.side];
     case 'idle': return IDLE[state.side];
     case 'end': return END[state.side];
@@ -81,6 +84,28 @@ export class CardPlayer {
     return !!this.card.anims?.[anim];
   }
 
+  /** The animation playing now (after following any that ended into the next), or -1. */
+  playing(): number {
+    this.frame();
+    return this.anim;
+  }
+
+  /** Where an animation's frame has the right hand holding a thing (fractions of its cell from the top left), if it does. */
+  handAt(anim: number, index: number): [number, number] | null {
+    return this.card.anims?.[anim]?.hand?.[index] ?? null;
+  }
+
+  /** Milliseconds an animation takes once through. */
+  duration(anim: number): number {
+    return (this.card.anims?.[anim]?.delays ?? []).reduce((a, b) => a + b, 0);
+  }
+
+  /** The animation this one goes on into when it ends, if it does. */
+  nextOf(anim: number): number | undefined {
+    const next = this.card.anims?.[anim]?.next;
+    return next !== undefined && this.card.anims?.[next] ? next : undefined;
+  }
+
   /** Milliseconds from the start of animation `anim` to the moment its frame `index` is first shown: the time the original's sprite player takes to reach it (getFrameCount). */
   startOf(anim: number, index: number): number {
     const delays = this.card.anims?.[anim]?.delays ?? [];
@@ -102,8 +127,12 @@ export class CardPlayer {
   /** The animation a state really plays: its own if the card has it, else the nearest stand (the front one for a state with no direction). */
   resolve(state: CardState): number | null {
     const anims = this.card.anims ?? {};
+    if (state.kind === 'end' && state.side !== 'front' && anims[CREW_END[state.side]]) return CREW_END[state.side];
     const want = animFor(state);
     if (anims[want]) return want;
+    // (a card with no run walks instead; one with no rifle walks and stands as it would)
+    if (state.kind === 'run' && anims[animFor({ kind: 'walk', dir: state.dir })]) return animFor({ kind: 'walk', dir: state.dir });
+    if ((state.kind === 'walk' || state.kind === 'stand') && state.armed) return this.resolve({ kind: state.kind, dir: state.dir });
     const stands = [0, 1, 2, 3, 4, 5].map(i => STOP_WALKING + i).filter(i => anims[i]);
     if (stands.length === 0) return null;
     const near = state.kind === 'walk' || state.kind === 'stand' ? STOP_WALKING + Math.floor((((state.dir % 12) + 12) % 12) / 2) : STAND_FRONT;
@@ -123,6 +152,14 @@ export class CardPlayer {
     // (a different state that resolves to the animation already playing keeps its place)
     if (anim === this.anim) return;
     this.anim = anim;
+    this.since = this.clock();
+    this.held = null;
+  }
+
+  /** Starts an animation from its first frame, even the one already playing (a scene's crew action, asked for again). */
+  start(anim: number): void {
+    this.state = JSON.stringify({ kind: 'anim', index: anim });
+    this.anim = this.card.anims?.[anim] ? anim : -1;
     this.since = this.clock();
     this.held = null;
   }
@@ -176,6 +213,8 @@ export class ActorView implements BeamTarget {
   private spec: CardSpec | null = null;
   /** The last clock direction it walked in (0 up, 3 right): the stand that follows faces that way. Down the screen at first. */
   lastDir = 6;
+  /** Until when (the stage's clock, ms) it is at the ready with the rifle after firing it: it walks and stands with it. */
+  armedUntil = -Infinity;
   /** Which way it speaks: toward the camera until a turn says otherwise. */
   side: 'front' | 'left' | 'right' = 'front';
   /** Whether the card was walking on the last frame. */
@@ -189,6 +228,8 @@ export class ActorView implements BeamTarget {
   /** The row of the original's picture the feet stand on, when the room has a metric: the card is drawn in that order (setFootRow). */
   private footRow = 0;
   private down = false;
+  /** The fall (or lying) animation being shown while down, for a card that has one; null while up or lying on its side. */
+  private downAnim: number | null = null;
   /** How much of the picture the transporter's dissolve hides (beam.ts): 0 (all) to 6 (none), or -1 for the picture as it is. */
   private beamLevel = -1;
   /** The transporter's sparkle in front of the actor, while one plays. */
@@ -252,6 +293,8 @@ export class ActorView implements BeamTarget {
     this.group.add(sprite);
     this.layoutStill();
     this.updateCard();
+    // (a new card shows one already down lying, not falling again)
+    this.downAnim = null;
     this.setDown(this.down);
   }
 
@@ -280,6 +323,83 @@ export class ActorView implements BeamTarget {
   /** The card's animation player, if its card has animations. */
   get player(): CardPlayer | null {
     return this.spec?.player ?? null;
+  }
+
+  /** An item's icon held in the card's hand (hold), the animation it is held through, and its width in metres. */
+  private held: { sprite: Sprite; anim: number } | null = null;
+
+  /**
+   * Shows `icon` (an item's) in the right hand on the frames of the animation playing now that hold a thing, until that animation is
+   * over (or `hold(null)`). The icon is `width` metres across.
+   */
+  hold(icon: Texture | null, width = 0.16): void {
+    if (this.held) {
+      this.held.sprite.removeFromParent();
+      this.held.sprite.material.dispose();
+      this.held = null;
+    }
+    const anim = this.player?.playing() ?? -1;
+    if (!icon || anim < 0 || !this.card) return;
+    const image = icon.image as { width?: number; height?: number } | undefined;
+    const aspect = image?.width && image?.height ? image.height / image.width : 1;
+    const sprite = new Sprite(new SpriteMaterial({ map: icon, transparent: true }));
+    sprite.name = 'held';
+    sprite.scale.set(width, width * aspect, 1);
+    sprite.renderOrder = this.card.renderOrder + 0.5;
+    sprite.visible = false;
+    this.group.add(sprite);
+    this.held = { sprite, anim };
+    this.placeHeld();
+  }
+
+  /** Puts the held icon at the hand on this frame, or hides it; lets it go once its animation is over. */
+  private placeHeld(): void {
+    const held = this.held;
+    const f = this.player?.frame();
+    if (!held) return;
+    if (!f || !this.card || f.anim !== held.anim) {
+      this.hold(null);
+      return;
+    }
+    const hand = this.player!.handAt(f.anim, f.index);
+    held.sprite.visible = hand !== null && this.card.visible;
+    if (!hand) return;
+    // (the card's feet are at the group's origin: the icon's centre is put at the hand by its sprite centre, in the card's own screen plane)
+    const { width, height } = this.cardBase;
+    const dx = (hand[0] - f.anchor[0]) * width, dy = (f.anchor[1] - hand[1]) * height;
+    held.sprite.center.set(0.5 - dx / held.sprite.scale.x, 0.5 - dy / held.sprite.scale.y);
+    held.sprite.renderOrder = this.card.renderOrder + 0.5;
+  }
+
+  /** Whether its card is kneeling or sitting (going down, staying or) rather than standing: talk and turns leave it be. */
+  posture(): 'kneeling' | 'seated' | null {
+    const a = this.player?.playing() ?? -1;
+    const within = (base: number) => a >= base && a < base + 6;
+    if (within(CREW_POSE.kneel) || within(CREW_POSE.kneeling)) return 'kneeling';
+    if (within(CREW_POSE.sit) || within(CREW_POSE.seated)) return 'seated';
+    return null;
+  }
+
+  /**
+   * Plays what a scene asks of its card from the stand it faces (CREW_POSE + the stand's index): the animation it started, or null where
+   * the card hasn't it (or, for `stand`, it is already standing).
+   */
+  act(action: CrewAction): number | null {
+    const player = this.player;
+    if (!player || this.down) return null;
+    const i = Math.floor((((this.lastDir % 12) + 12) % 12) / 2);
+    let anim: number;
+    if (action === 'stand') {
+      const p = this.posture();
+      if (!p) return null;
+      anim = (p === 'kneeling' ? CREW_POSE.rise : CREW_POSE.situp) + i;
+    } else {
+      anim = CREW_POSE[action] + i;
+    }
+    if (!player.has(anim)) return null;
+    player.start(anim);
+    this.updateCard();
+    return anim;
   }
 
   /** The card's width over its height, as it is now. */
@@ -335,16 +455,51 @@ export class ActorView implements BeamTarget {
     this.cardBase = { width: (f.cell[0] / f.scale) * m, height: (f.cell[1] / f.scale) * (this.rowMetres ?? m) };
     sprite.scale.set(this.cardBase.width, this.cardBase.height, 1);
     this.setDown(this.down);
+    this.placeHeld();
   }
 
-  /** Lying down while out of action. */
-  setDown(down: boolean): void {
+  /** Whether it is lying down out of action. */
+  get isDown(): boolean {
+    return this.down;
+  }
+
+  /**
+   * Lying down while out of action. A card with the falls plays the one from the stand it was in when it goes down, and goes on
+   * lying; one already down when its card comes (on entering the room) is shown lying. Any other card lies on its side.
+   */
+  setDown(down: boolean, cause?: HitCause): void {
+    const was = this.down;
     this.down = down;
+    const player = this.player;
+    const stand = Math.floor((((this.lastDir % 12) + 12) % 12) / 2);
+    // (a stun slumps and a blast throws it back, where the card has them; anything else is the fall from a shot)
+    const by = cause === 'stun' ? CREW_SLUMP : cause === 'blast' ? CREW_THROWN : CREW_FALL;
+    const fall = player?.has(by + stand) ? by + stand : CREW_FALL + stand;
+    const animated = !!player && !!this.card && player.has(fall);
+    if (animated && down && this.downAnim === null) {
+      this.downAnim = was ? (player.nextOf(fall) ?? fall) : fall;
+      player.set({ kind: 'anim', index: this.downAnim });
+      this.updateCard();
+    } else if (!down && this.downAnim !== null) {
+      // (up again: a card with the get-ups plays the one for how it lies, which goes on into the stand it ends facing)
+      const back = this.downAnim === CREW_DOWN.back || player?.nextOf(this.downAnim) === CREW_DOWN.back;
+      const up = back ? CREW_GET_UP.back : CREW_GET_UP.front;
+      this.downAnim = null;
+      this.side = 'front';
+      if (player?.has(up)) {
+        this.lastDir = back ? 6 : 0;
+        player.set({ kind: 'anim', index: up });
+      } else {
+        player?.set({ kind: 'stand', dir: this.lastDir });
+      }
+      this.updateCard();
+    }
     if (this.card) {
-      // (a card lies on its side about its middle; standing, its anchor is on the floor)
-      this.card.center.set(...(down ? ([0.5, 0.5] as const) : this.cardAnchor));
-      this.card.material.rotation = down ? Math.PI / 2 : 0;
-      this.card.position.y = down ? this.cardBase.width / 2 : 0;
+      // (a card lies on its side about its middle; standing, or falling in its own frames, its anchor is on the floor)
+      const side = down && this.downAnim === null;
+      this.card.center.set(...(side ? ([0.5, 0.5] as const) : this.cardAnchor));
+      this.card.material.rotation = side ? Math.PI / 2 : 0;
+      this.card.position.y = side ? this.cardBase.width / 2 : 0;
     }
     this.body.rotation.z = down ? Math.PI / 2 : 0;
     this.body.position.y = down ? RADIUS : ACTOR_HEIGHT / 2;

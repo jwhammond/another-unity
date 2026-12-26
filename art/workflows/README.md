@@ -19,3 +19,17 @@ Files (none are on the 4080 yet):
 | `qwen_image_vae.safetensors` | `models/vae/` | already installed (Qwen-Image) |
 
 Image to image: denoise 0.3-0.5 keeps the composition; 0.6-0.8 restyles it. With only 8 steps, low denoise runs very few steps; raise steps to 12-16 below 0.4.
+
+## Characters
+
+- `character-concept-t2i.json`: a turnaround sheet (front, three-quarter, side, back) of a character from a description, at 1280x960, for working out a look before writing its `art/characters/<id>.yaml`.
+- `character-strip-i2i.json`: restyles one strip of a rendered crew card (from `npm run characters -- comfy <id>`) at denoise 0.4, 12 steps, a fixed seed. `npm run characters -- restyle` cuts the result back to the render's silhouette, so the feet and outline never move.
+
+Both are Krea 2 Turbo, as above. `art/characters/README.md` has the whole round trip.
+
+## Props
+
+- `prop-texture-i2i.json`: paints detail over one prop's six views, laid out on a sheet by `art/blender/props/texture_views.py`, at
+  denoise 0.35, 14 steps, a fixed seed, 2 MP. The cut step puts the result back on the prop as its texture. Krea 2 Turbo, as above.
+  `art/blender/props/README.md` has the whole round trip.
+

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The captain on the comm (the example crew's Captain Rowan): a speaker, never on this screen.
+id: rowan
+name: Captain Rowan
+screen: null
