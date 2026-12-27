@@ -27,6 +27,8 @@ export const characterSchema = z.object({
     clock: z.number().int().min(0).max(11),
     /** What it fights with: the Borg's arm (the default), or a disruptor pistol, a disruptor rifle or a blade in its right hand. */
     weapon: z.enum(['arm', 'pistol', 'rifle', 'blade']).default('arm'),
+    /** Also the whole set in every facing, and a walk (ENEMY_TURNS): for a scene that turns it or walks it about. */
+    turns: z.boolean().default(false),
   }).strict().optional(),
   /** MakeHuman's body (MPFB): its macro sliders from 0 to 1, its mix of ancestries, and the skin, hair and eyebrows from its CC0 assets. */
   human: z.object({
@@ -327,10 +329,43 @@ export const FIRE_MUZZLE_FRAME = 2;
 /** An enemy's animations, the strips a scene's layer plays (presentation.yaml art.rooms[].masks[].strips). */
 export const ENEMY_ANIM = { idle: 0, awaken: 1, fire: 2, fall: 3, shield: 4, down: 5, dormant: 6, strike: 7 } as const;
 
-export function enemyJobs(clock: number, m: Motion = loadMotion(), weapon: 'arm' | 'pistol' | 'rifle' | 'blade' = 'arm'): AnimJob[] {
+/**
+ * An enemy's animations in every facing, after its own clock's (ENEMY_ANIM, which keep their numbers): a walk each of the 12 ways; a
+ * stand, its idle, waking, a fall, lying after it, a shield's flare and lying dormant each of the 6 ways a stand faces (clock 2 x i);
+ * firing and striking each of the 12 ways. Each comes back to the idle of its facing.
+ */
+export const ENEMY_TURNS = { walk: 100, stand: 120, idle: 130, awaken: 140, fall: 150, down: 160, shield: 170, dormant: 180, fire: 200, strike: 220 } as const;
+
+export function enemyJobs(clock: number, m: Motion = loadMotion(), weapon: 'arm' | 'pistol' | 'rifle' | 'blade' = 'arm', turns = false): AnimJob[] {
   const A = ENEMY_ANIM;
   // (it fires with its arm's weapon, a pistol as the crew's phaser is held, or a rifle at the shoulder; a blade only strikes)
   const fire: AnimJob['action'] | null = weapon === 'arm' ? 'drone_fire' : weapon === 'pistol' ? 'fire' : weapon === 'rifle' ? 'rifle_fire' : null;
+  return [...ownClock(clock, m, A, fire), ...(turns ? everyFacing(m, fire) : [])];
+}
+
+function everyFacing(m: Motion, fire: AnimJob['action'] | null): AnimJob[] {
+  const T = ENEMY_TURNS, jobs: AnimJob[] = [];
+  const walk = loopDelays(m.clips.walk.length, WALK_FRAMES), idle = loopDelays(m.clips.idle.length, IDLE_FRAMES);
+  for (let c = 0; c < 12; c++) jobs.push({ anim: T.walk + c, action: 'walk', clock: c, frames: WALK_FRAMES, delays: walk, loop: true });
+  for (let i = 0; i < 6; i++) {
+    const clock = i * 2;
+    jobs.push({ anim: T.stand + i, action: 'stand', clock, frames: 1, delays: [FIDGET_WAIT], loop: false, next: T.idle + i });
+    jobs.push({ anim: T.idle + i, action: 'idle', clock, frames: IDLE_FRAMES, delays: idle, loop: true });
+    jobs.push({ anim: T.awaken + i, action: 'awaken', clock, frames: 4, delays: [220, 160, 160, 260], loop: false, next: T.idle + i });
+    jobs.push({ anim: T.fall + i, action: 'fall', clock, frames: 6, delays: FALL_DELAYS, loop: false, next: T.down + i });
+    jobs.push({ anim: T.down + i, action: 'down', clock, frames: 1, delays: [1000], loop: true });
+    jobs.push({ anim: T.shield + i, action: 'shield', clock, frames: 4, delays: [70, 70, 90, 140], loop: false, next: T.idle + i });
+    jobs.push({ anim: T.dormant + i, action: 'dormant', clock, frames: 1, delays: [1000], loop: true });
+  }
+  for (let c = 0; c < 12; c++) {
+    const idleOf = T.idle + Math.floor(c / 2);
+    if (fire) jobs.push({ anim: T.fire + c, action: fire, clock: c, frames: 4, delays: [90, 90, 260, 160], loop: false, next: idleOf });
+    jobs.push({ anim: T.strike + c, action: 'strike', clock: c, frames: 5, delays: [140, 90, 70, 140, 160], loop: false, next: idleOf });
+  }
+  return jobs;
+}
+
+function ownClock(clock: number, m: Motion, A: typeof ENEMY_ANIM, fire: AnimJob['action'] | null): AnimJob[] {
   return [
     { anim: A.idle, action: 'idle', clock, frames: IDLE_FRAMES, delays: loopDelays(m.clips.idle.length, IDLE_FRAMES), loop: true },
     { anim: A.awaken, action: 'awaken', clock, frames: 4, delays: [220, 160, 160, 260], loop: false, next: A.idle },
@@ -345,7 +380,7 @@ export function enemyJobs(clock: number, m: Motion = loadMotion(), weapon: 'arm'
 
 /** A character's animations: a crew card's, or an enemy's. */
 export function jobsFor(c: Character, m: Motion = loadMotion()): AnimJob[] {
-  return c.enemy ? enemyJobs(c.enemy.clock, m, c.enemy.weapon) : animJobs(m);
+  return c.enemy ? enemyJobs(c.enemy.clock, m, c.enemy.weapon, c.enemy.turns) : animJobs(m);
 }
 
 /** The jobs with each walk's and run's delays set by the figure's strides (metres per loop, figure.py's done.json): its feet keep pace with WALK_SPEED, or RUN_SPEED. */

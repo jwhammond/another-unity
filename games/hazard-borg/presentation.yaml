@@ -9528,7 +9528,7 @@ art:
       masks:
         - object: node
           image: art/rooms/away/chamber/node.0.webp
-          rect: &a1
+          rect: &a5
             - 317
             - 178
             - 64
@@ -9546,7 +9546,7 @@ art:
               cell:
                 - 128
                 - 244
-              rect: *a1
+              rect: *a5
               delays:
                 - 260
                 - 260
@@ -9559,7 +9559,7 @@ art:
               cell:
                 - 128
                 - 244
-              rect: *a1
+              rect: *a5
               delays:
                 - 90
                 - 70
@@ -9577,16 +9577,16 @@ art:
               cell:
                 - 128
                 - 244
-              rect: *a1
+              rect: *a5
               delays:
                 - 1000
               loop: true
         - object: borg1
           image: art/cards/drone/still.webp
-          rect: &a2
-            - 106.6
+          rect: &a6
+            - 83.9
             - 208.3
-            - 56.8
+            - 102.2
             - 113.5
           depth: 315
           card: true
@@ -9599,9 +9599,9 @@ art:
               image: art/cards/drone/0.webp
               frames: 8
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 311
                 - 311
@@ -9616,9 +9616,9 @@ art:
               image: art/cards/drone/1.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 220
                 - 160
@@ -9630,9 +9630,9 @@ art:
               image: art/cards/drone/2.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 90
                 - 90
@@ -9644,9 +9644,9 @@ art:
               image: art/cards/drone/3.webp
               frames: 6
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 90
                 - 90
@@ -9660,9 +9660,9 @@ art:
               image: art/cards/drone/4.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 70
                 - 70
@@ -9674,9 +9674,9 @@ art:
               image: art/cards/drone/5.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 1000
               loop: true
@@ -9684,18 +9684,1137 @@ art:
               image: art/cards/drone/6.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a2
+              rect: *a6
               delays:
                 - 1000
               loop: true
+            "7":
+              image: art/cards/drone/7.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 0
+            "100":
+              image: art/cards/drone/100.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "101":
+              image: art/cards/drone/101.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "102":
+              image: art/cards/drone/102.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "103":
+              image: art/cards/drone/103.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "104":
+              image: art/cards/drone/104.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "105":
+              image: art/cards/drone/105.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "106":
+              image: art/cards/drone/106.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "107":
+              image: art/cards/drone/107.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "108":
+              image: art/cards/drone/108.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "109":
+              image: art/cards/drone/109.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "110":
+              image: art/cards/drone/110.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "111":
+              image: art/cards/drone/111.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "120":
+              image: art/cards/drone/120.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 130
+            "121":
+              image: art/cards/drone/121.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 131
+            "122":
+              image: art/cards/drone/122.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 132
+            "123":
+              image: art/cards/drone/123.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 133
+            "124":
+              image: art/cards/drone/124.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 134
+            "125":
+              image: art/cards/drone/125.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 6000
+              loop: false
+              next: 135
+            "130":
+              image: art/cards/drone/130.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "131":
+              image: art/cards/drone/131.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "132":
+              image: art/cards/drone/132.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "133":
+              image: art/cards/drone/133.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "134":
+              image: art/cards/drone/134.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "135":
+              image: art/cards/drone/135.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "140":
+              image: art/cards/drone/140.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 130
+            "141":
+              image: art/cards/drone/141.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 131
+            "142":
+              image: art/cards/drone/142.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 132
+            "143":
+              image: art/cards/drone/143.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 133
+            "144":
+              image: art/cards/drone/144.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 134
+            "145":
+              image: art/cards/drone/145.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 135
+            "150":
+              image: art/cards/drone/150.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 160
+            "151":
+              image: art/cards/drone/151.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 161
+            "152":
+              image: art/cards/drone/152.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 162
+            "153":
+              image: art/cards/drone/153.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 163
+            "154":
+              image: art/cards/drone/154.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 164
+            "155":
+              image: art/cards/drone/155.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 165
+            "160":
+              image: art/cards/drone/160.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "161":
+              image: art/cards/drone/161.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "162":
+              image: art/cards/drone/162.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "163":
+              image: art/cards/drone/163.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "164":
+              image: art/cards/drone/164.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "165":
+              image: art/cards/drone/165.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "170":
+              image: art/cards/drone/170.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 130
+            "171":
+              image: art/cards/drone/171.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 131
+            "172":
+              image: art/cards/drone/172.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 132
+            "173":
+              image: art/cards/drone/173.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 133
+            "174":
+              image: art/cards/drone/174.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 134
+            "175":
+              image: art/cards/drone/175.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 135
+            "180":
+              image: art/cards/drone/180.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "181":
+              image: art/cards/drone/181.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "182":
+              image: art/cards/drone/182.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "183":
+              image: art/cards/drone/183.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "184":
+              image: art/cards/drone/184.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "185":
+              image: art/cards/drone/185.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 1000
+              loop: true
+            "200":
+              image: art/cards/drone/200.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "201":
+              image: art/cards/drone/201.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "202":
+              image: art/cards/drone/202.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "203":
+              image: art/cards/drone/203.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "204":
+              image: art/cards/drone/204.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "205":
+              image: art/cards/drone/205.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "206":
+              image: art/cards/drone/206.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "207":
+              image: art/cards/drone/207.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "208":
+              image: art/cards/drone/208.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "209":
+              image: art/cards/drone/209.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "210":
+              image: art/cards/drone/210.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "211":
+              image: art/cards/drone/211.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "220":
+              image: art/cards/drone/220.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "221":
+              image: art/cards/drone/221.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "222":
+              image: art/cards/drone/222.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "223":
+              image: art/cards/drone/223.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "224":
+              image: art/cards/drone/224.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "225":
+              image: art/cards/drone/225.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "226":
+              image: art/cards/drone/226.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "227":
+              image: art/cards/drone/227.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "228":
+              image: art/cards/drone/228.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "229":
+              image: art/cards/drone/229.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "230":
+              image: art/cards/drone/230.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
+            "231":
+              image: art/cards/drone/231.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a6
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
         - object: borg2
           image: art/cards/drone-big/still.webp
-          rect: &a3
-            - 499.5
+          rect: &a7
+            - 474.3
             - 214.6
-            - 63
+            - 113.4
             - 126
           depth: 333
           card: true
@@ -9708,9 +10827,9 @@ art:
               image: art/cards/drone-big/0.webp
               frames: 8
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 311
                 - 311
@@ -9725,9 +10844,9 @@ art:
               image: art/cards/drone-big/1.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 220
                 - 160
@@ -9739,9 +10858,9 @@ art:
               image: art/cards/drone-big/2.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 90
                 - 90
@@ -9753,9 +10872,9 @@ art:
               image: art/cards/drone-big/3.webp
               frames: 6
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 90
                 - 90
@@ -9769,9 +10888,9 @@ art:
               image: art/cards/drone-big/4.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 70
                 - 70
@@ -9783,9 +10902,9 @@ art:
               image: art/cards/drone-big/5.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 1000
               loop: true
@@ -9793,18 +10912,1137 @@ art:
               image: art/cards/drone-big/6.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a3
+              rect: *a7
               delays:
                 - 1000
               loop: true
+            "7":
+              image: art/cards/drone-big/7.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 0
+            "100":
+              image: art/cards/drone-big/100.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "101":
+              image: art/cards/drone-big/101.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "102":
+              image: art/cards/drone-big/102.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "103":
+              image: art/cards/drone-big/103.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "104":
+              image: art/cards/drone-big/104.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "105":
+              image: art/cards/drone-big/105.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "106":
+              image: art/cards/drone-big/106.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "107":
+              image: art/cards/drone-big/107.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "108":
+              image: art/cards/drone-big/108.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "109":
+              image: art/cards/drone-big/109.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "110":
+              image: art/cards/drone-big/110.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "111":
+              image: art/cards/drone-big/111.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+                - 127
+              loop: true
+            "120":
+              image: art/cards/drone-big/120.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 130
+            "121":
+              image: art/cards/drone-big/121.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 131
+            "122":
+              image: art/cards/drone-big/122.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 132
+            "123":
+              image: art/cards/drone-big/123.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 133
+            "124":
+              image: art/cards/drone-big/124.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 134
+            "125":
+              image: art/cards/drone-big/125.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 6000
+              loop: false
+              next: 135
+            "130":
+              image: art/cards/drone-big/130.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "131":
+              image: art/cards/drone-big/131.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "132":
+              image: art/cards/drone-big/132.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "133":
+              image: art/cards/drone-big/133.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "134":
+              image: art/cards/drone-big/134.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "135":
+              image: art/cards/drone-big/135.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "140":
+              image: art/cards/drone-big/140.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 130
+            "141":
+              image: art/cards/drone-big/141.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 131
+            "142":
+              image: art/cards/drone-big/142.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 132
+            "143":
+              image: art/cards/drone-big/143.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 133
+            "144":
+              image: art/cards/drone-big/144.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 134
+            "145":
+              image: art/cards/drone-big/145.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 135
+            "150":
+              image: art/cards/drone-big/150.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 160
+            "151":
+              image: art/cards/drone-big/151.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 161
+            "152":
+              image: art/cards/drone-big/152.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 162
+            "153":
+              image: art/cards/drone-big/153.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 163
+            "154":
+              image: art/cards/drone-big/154.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 164
+            "155":
+              image: art/cards/drone-big/155.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 165
+            "160":
+              image: art/cards/drone-big/160.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "161":
+              image: art/cards/drone-big/161.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "162":
+              image: art/cards/drone-big/162.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "163":
+              image: art/cards/drone-big/163.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "164":
+              image: art/cards/drone-big/164.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "165":
+              image: art/cards/drone-big/165.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "170":
+              image: art/cards/drone-big/170.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 130
+            "171":
+              image: art/cards/drone-big/171.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 131
+            "172":
+              image: art/cards/drone-big/172.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 132
+            "173":
+              image: art/cards/drone-big/173.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 133
+            "174":
+              image: art/cards/drone-big/174.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 134
+            "175":
+              image: art/cards/drone-big/175.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 135
+            "180":
+              image: art/cards/drone-big/180.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "181":
+              image: art/cards/drone-big/181.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "182":
+              image: art/cards/drone-big/182.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "183":
+              image: art/cards/drone-big/183.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "184":
+              image: art/cards/drone-big/184.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "185":
+              image: art/cards/drone-big/185.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 1000
+              loop: true
+            "200":
+              image: art/cards/drone-big/200.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "201":
+              image: art/cards/drone-big/201.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "202":
+              image: art/cards/drone-big/202.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "203":
+              image: art/cards/drone-big/203.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "204":
+              image: art/cards/drone-big/204.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "205":
+              image: art/cards/drone-big/205.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "206":
+              image: art/cards/drone-big/206.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "207":
+              image: art/cards/drone-big/207.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "208":
+              image: art/cards/drone-big/208.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "209":
+              image: art/cards/drone-big/209.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "210":
+              image: art/cards/drone-big/210.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "211":
+              image: art/cards/drone-big/211.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "220":
+              image: art/cards/drone-big/220.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "221":
+              image: art/cards/drone-big/221.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "222":
+              image: art/cards/drone-big/222.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "223":
+              image: art/cards/drone-big/223.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "224":
+              image: art/cards/drone-big/224.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "225":
+              image: art/cards/drone-big/225.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "226":
+              image: art/cards/drone-big/226.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "227":
+              image: art/cards/drone-big/227.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "228":
+              image: art/cards/drone-big/228.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "229":
+              image: art/cards/drone-big/229.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "230":
+              image: art/cards/drone-big/230.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
+            "231":
+              image: art/cards/drone-big/231.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a7
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
         - object: borg3
           image: art/cards/drone/still.webp
-          rect: &a4
-            - 391.2
+          rect: &a8
+            - 369.7
             - 205.2
-            - 53.6
+            - 96.5
             - 107.3
           depth: 306
           card: true
@@ -9817,9 +12055,9 @@ art:
               image: art/cards/drone/0.webp
               frames: 8
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 311
                 - 311
@@ -9834,9 +12072,9 @@ art:
               image: art/cards/drone/1.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 220
                 - 160
@@ -9848,9 +12086,9 @@ art:
               image: art/cards/drone/2.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 90
                 - 90
@@ -9862,9 +12100,9 @@ art:
               image: art/cards/drone/3.webp
               frames: 6
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 90
                 - 90
@@ -9878,9 +12116,9 @@ art:
               image: art/cards/drone/4.webp
               frames: 4
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 70
                 - 70
@@ -9892,9 +12130,9 @@ art:
               image: art/cards/drone/5.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 1000
               loop: true
@@ -9902,12 +12140,1131 @@ art:
               image: art/cards/drone/6.webp
               frames: 1
               cell:
-                - 200
+                - 360
                 - 400
-              rect: *a4
+              rect: *a8
               delays:
                 - 1000
               loop: true
+            "7":
+              image: art/cards/drone/7.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 0
+            "100":
+              image: art/cards/drone/100.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "101":
+              image: art/cards/drone/101.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "102":
+              image: art/cards/drone/102.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "103":
+              image: art/cards/drone/103.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "104":
+              image: art/cards/drone/104.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "105":
+              image: art/cards/drone/105.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "106":
+              image: art/cards/drone/106.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "107":
+              image: art/cards/drone/107.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "108":
+              image: art/cards/drone/108.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "109":
+              image: art/cards/drone/109.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "110":
+              image: art/cards/drone/110.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "111":
+              image: art/cards/drone/111.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+                - 120
+              loop: true
+            "120":
+              image: art/cards/drone/120.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 130
+            "121":
+              image: art/cards/drone/121.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 131
+            "122":
+              image: art/cards/drone/122.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 132
+            "123":
+              image: art/cards/drone/123.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 133
+            "124":
+              image: art/cards/drone/124.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 134
+            "125":
+              image: art/cards/drone/125.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 6000
+              loop: false
+              next: 135
+            "130":
+              image: art/cards/drone/130.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "131":
+              image: art/cards/drone/131.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "132":
+              image: art/cards/drone/132.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "133":
+              image: art/cards/drone/133.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "134":
+              image: art/cards/drone/134.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "135":
+              image: art/cards/drone/135.webp
+              frames: 8
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+                - 311
+              loop: true
+            "140":
+              image: art/cards/drone/140.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 130
+            "141":
+              image: art/cards/drone/141.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 131
+            "142":
+              image: art/cards/drone/142.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 132
+            "143":
+              image: art/cards/drone/143.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 133
+            "144":
+              image: art/cards/drone/144.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 134
+            "145":
+              image: art/cards/drone/145.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 220
+                - 160
+                - 160
+                - 260
+              loop: false
+              next: 135
+            "150":
+              image: art/cards/drone/150.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 160
+            "151":
+              image: art/cards/drone/151.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 161
+            "152":
+              image: art/cards/drone/152.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 162
+            "153":
+              image: art/cards/drone/153.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 163
+            "154":
+              image: art/cards/drone/154.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 164
+            "155":
+              image: art/cards/drone/155.webp
+              frames: 6
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 90
+                - 110
+                - 120
+                - 400
+              loop: false
+              next: 165
+            "160":
+              image: art/cards/drone/160.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "161":
+              image: art/cards/drone/161.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "162":
+              image: art/cards/drone/162.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "163":
+              image: art/cards/drone/163.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "164":
+              image: art/cards/drone/164.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "165":
+              image: art/cards/drone/165.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "170":
+              image: art/cards/drone/170.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 130
+            "171":
+              image: art/cards/drone/171.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 131
+            "172":
+              image: art/cards/drone/172.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 132
+            "173":
+              image: art/cards/drone/173.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 133
+            "174":
+              image: art/cards/drone/174.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 134
+            "175":
+              image: art/cards/drone/175.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 70
+                - 70
+                - 90
+                - 140
+              loop: false
+              next: 135
+            "180":
+              image: art/cards/drone/180.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "181":
+              image: art/cards/drone/181.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "182":
+              image: art/cards/drone/182.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "183":
+              image: art/cards/drone/183.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "184":
+              image: art/cards/drone/184.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "185":
+              image: art/cards/drone/185.webp
+              frames: 1
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 1000
+              loop: true
+            "200":
+              image: art/cards/drone/200.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "201":
+              image: art/cards/drone/201.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 130
+            "202":
+              image: art/cards/drone/202.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "203":
+              image: art/cards/drone/203.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 131
+            "204":
+              image: art/cards/drone/204.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "205":
+              image: art/cards/drone/205.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 132
+            "206":
+              image: art/cards/drone/206.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "207":
+              image: art/cards/drone/207.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 133
+            "208":
+              image: art/cards/drone/208.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "209":
+              image: art/cards/drone/209.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 134
+            "210":
+              image: art/cards/drone/210.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "211":
+              image: art/cards/drone/211.webp
+              frames: 4
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 90
+                - 90
+                - 260
+                - 160
+              loop: false
+              next: 135
+            "220":
+              image: art/cards/drone/220.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "221":
+              image: art/cards/drone/221.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 130
+            "222":
+              image: art/cards/drone/222.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "223":
+              image: art/cards/drone/223.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 131
+            "224":
+              image: art/cards/drone/224.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "225":
+              image: art/cards/drone/225.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 132
+            "226":
+              image: art/cards/drone/226.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "227":
+              image: art/cards/drone/227.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 133
+            "228":
+              image: art/cards/drone/228.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "229":
+              image: art/cards/drone/229.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 134
+            "230":
+              image: art/cards/drone/230.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
+            "231":
+              image: art/cards/drone/231.webp
+              frames: 5
+              cell:
+                - 360
+                - 400
+              rect: *a8
+              delays:
+                - 140
+                - 90
+                - 70
+                - 140
+                - 160
+              loop: false
+              next: 135
   portraits:
     teague: art/cards/teague/portrait.webp
     kesh: art/cards/kesh/portrait.webp

@@ -133,7 +133,10 @@ Borg drones. `npm run characters -- render hazard-team/` renders a whole set; an
 
 A character with an `enemy` block (`{ clock }`) is drawn as a layer of a scene rather than as a walking crew card: it faces one way
 and has a scene's animations instead (`ENEMY_ANIM` in spec.ts): 0 idle, 1 awaken, 2 fire, 3 fall (ending on 5), 4 shield, 5 down
-(lying), 6 dormant (head bowed, as in an alcove). The `borg` uniform style is a drone's ribbed black armour, black gloves, chest
+(lying), 6 dormant (head bowed, as in an alcove). With `turns: true` it has the whole set in every facing as well, and a walk
+(`ENEMY_TURNS`), for a scene that turns it or walks it about; its own clock's keep their numbers: 100 + clock walks the 12 ways;
+120 + i stands, 130 + i idles, 140 + i wakes, 150 + i falls (ending on 160 + i, lying), 170 + i shields and 180 + i lies dormant,
+each the 6 ways a stand faces (clock 2 x i); 200 + clock fires and 220 + clock strikes the 12 ways. The drones have it. The `borg` uniform style is a drone's ribbed black armour, black gloves, chest
 conduits, tubes to the neck, an armoured left shoulder, a sleeve weapon over the right forearm, an eyepiece and a skull plate; its
 lenses glow in the `department` colour, and its `shield` animation is a flicker of green cells round it. A shot drone's knees give, it sits
 down hard and goes over onto its back, turning to the camera as it falls so it lies away from it, inside its cell; its feet,
@@ -177,7 +180,7 @@ and lookbook outside the repo. A finished character moves into `art/characters/`
 | `height` | metres | 1.2 to 2.4 |
 | `skin` | the neck's colour (the whole skin with a `crest`) | `#rrggbb` |
 | `crest` | a ridge of plates over the crown: a species of the game's own | `#rrggbb` |
-| `enemy` | a scene's enemy facing `clock` rather than a walking crew card | `{ clock: 0-11 }`, 6 toward the camera |
+| `enemy` | a scene's enemy facing `clock` rather than a walking crew card | `{ clock: 0-11, weapon?, turns?: true }`, 6 toward the camera |
 | `human.gender`, `age`, `muscle`, `weight`, `proportions` | MakeHuman's sliders | 0 to 1; age 0.5 is about 25, 1 about 90 |
 | `human.race` | the mix of ancestries | `{ african, asian, caucasian }`, 0 to 1 each |
 | `human.skin` | the skin texture | `young_`, `middleage_` or `old_` + `african_`, `asian_` or `caucasian_` + `female`/`male`; `toon01` |

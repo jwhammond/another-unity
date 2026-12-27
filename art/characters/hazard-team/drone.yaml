@@ -5,7 +5,7 @@ name: Borg drone
 role: Enemy
 height: 1.85
 skin: '#8f928d'
-enemy: { clock: 6 }
+enemy: { clock: 6, turns: true }
 human:
   gender: 1.0
   age: 0.45

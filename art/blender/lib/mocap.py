@@ -193,11 +193,12 @@ class Clip:
         return best[1]
 
     # ---- onto the rig ----
-    def pose_at(self, f, yaw, travel=None, origin=None, amount=1.0, ground=True):
+    def pose_at(self, f, yaw, travel=None, origin=None, amount=1.0, ground=True, arms=None):
         """
         Sets the rig's bones to the actor's pose at frame f, turned by yaw. travel: the hips' movement per frame to take out (a walk's,
         so it walks on the spot), from the hips at frame `origin`; without it the hips move about where they stand at `origin`.
-        amount < 1 eases the pose toward the T-pose-aligned stand (only for the rotations; for stiff figures).
+        amount < 1 eases the pose toward the T-pose-aligned stand (only for the rotations; for stiff figures); `arms`, the arms' own
+        amount, so a stiff figure's arms can still hang rather than stand out toward the T-pose's.
         """
         rots, hips = self.actor(f)
         Y = _yaw(yaw)
@@ -218,8 +219,9 @@ class Clip:
             if n in MAP:
                 sb = MAP[n][0]
                 turn = rots[sb] @ self.t_rot[sb].inverted()
-                if amount < 1.0:
-                    turn = Quaternion().slerp(turn, amount)
+                a_ = arms if arms is not None and n.startswith(("upperarm", "lowerarm", "hand")) else amount
+                if a_ < 1.0:
+                    turn = Quaternion().slerp(turn, a_)
                 if n in DIRECTION_ONLY:
                     # (swing the bone, as its parent carries it, onto the actor's direction)
                     carried = frame_.to_quaternion()

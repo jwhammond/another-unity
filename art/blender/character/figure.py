@@ -1332,6 +1332,9 @@ OVERRIDES = {
 # (a drone stands stiller than a person: its stand and idle are eased toward a plain stand)
 # (a drone stands and idles stiffly, half the actor's ease; any other enemy moves as the crew do)
 STIFF = 0.45 if C.get("enemy") and STYLE == "borg" else 1.0
+# (a stiff figure's arms hang nearly as the clip's do: eased as far as the body, they stand out from the sides toward the T-pose's,
+# which seen from the side is a sleepwalker's)
+STIFF_ARMS = 0.85 if STIFF < 1.0 else None
 
 
 def mocap_pose(action, t, frame):
@@ -1353,10 +1356,10 @@ def mocap_pose(action, t, frame):
         m["clip"].pose_at(f, m["yaw"], travel=m["travel"], origin=m["start"])
     elif action in ("idle", "talk") and key in CLIPS:
         f = m["start"] + m["length"] * t
-        m["clip"].pose_at(f, m["yaw"], origin=m["start"], amount=STIFF if action == "idle" else 1.0)
+        m["clip"].pose_at(f, m["yaw"], origin=m["start"], amount=STIFF if action == "idle" else 1.0, arms=STIFF_ARMS if action == "idle" else None)
     else:
         # (a still, and what the hand-made actions turn on top of: the idle's most upright moment)
-        m["clip"].pose_at(m["still"], m["yaw"], origin=m["still"], amount=STIFF)
+        m["clip"].pose_at(m["still"], m["yaw"], origin=m["still"], amount=STIFF, arms=STIFF_ARMS)
     if arms_over in OVERRIDES:
         procedural(arms_over, t, frame, only=OVERRIDES[arms_over])
     else:

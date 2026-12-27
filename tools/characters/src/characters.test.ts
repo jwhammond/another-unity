@@ -10,7 +10,7 @@ import { applyCast, exampleCrew, haveCards, rebase, withCards } from './cast';
 import { styledAnim } from './cli';
 import { afuTone, blank, cells, diffuse, dither, enlarge, encodePng, footShadow, paletteOf, resize, strip, withAlphaOf, withShadow, type Rgba } from './pack';
 import { blenderArgs, cardEntry, comfyInputs, figureParams, finishOf, frameReader, motionParams, motionReady, muzzleTable, packCard, withHands } from './render';
-import { AFU, animJobs, CAST_DIR, CREW_END, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, FIDGET, FIDGET_WAIT, LOWER, RUN_SPEED, TURN, TURN_ROUND, characterSchema, CREW_DOWN, CREW_FALL, ENEMY_ANIM, enemyJobs, FIRE, fallsBack, jobsFor, loadAll, loadCast, loadMotion, loopDelays, motionSchema, PORTRAIT_ANIM, RENDER, STILL_ANIM, stillAnim, WALK_SPEED, withStride, type Character } from './spec';
+import { AFU, animJobs, CAST_DIR, CREW_END, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, FIDGET, FIDGET_WAIT, LOWER, RUN_SPEED, TURN, TURN_ROUND, characterSchema, CREW_DOWN, CREW_FALL, ENEMY_ANIM, ENEMY_TURNS, enemyJobs, FIRE, fallsBack, jobsFor, loadAll, loadCast, loadMotion, loopDelays, motionSchema, PORTRAIT_ANIM, RENDER, STILL_ANIM, stillAnim, WALK_SPEED, withStride, type Character } from './spec';
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'au-characters-')); });
@@ -249,6 +249,26 @@ describe('an enemy', () => {
     expect(by(ENEMY_ANIM.idle).loop && by(ENEMY_ANIM.down).loop).toBe(true);
   });
 
+  it('that turns also has every facing and a walk, its own clock keeping its numbers, each ending on the idle it faces', () => {
+    const jobs = jobsFor({ ...drone, enemy: { clock: 7, weapon: 'arm', turns: true } } as Character);
+    expect(jobs.slice(0, 8)).toEqual(enemyJobs(7));
+    const anims = jobs.map(j => j.anim);
+    expect(new Set(anims).size).toBe(anims.length);
+    const by = (a: number) => jobs.find(j => j.anim === a)!;
+    expect(Array.from({ length: 12 }, (_, c) => by(ENEMY_TURNS.walk + c))).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'walk', loop: true })]));
+    expect(jobs.filter(j => j.action === 'walk').map(j => j.clock)).toEqual([...Array(12).keys()]);
+    for (let i = 0; i < 6; i++) {
+      expect(by(ENEMY_TURNS.stand + i)).toMatchObject({ action: 'stand', clock: i * 2, next: ENEMY_TURNS.idle + i });
+      expect(by(ENEMY_TURNS.fall + i)).toMatchObject({ clock: i * 2, next: ENEMY_TURNS.down + i });
+      for (const k of ['awaken', 'shield'] as const) expect(by(ENEMY_TURNS[k] + i).next).toBe(ENEMY_TURNS.idle + i);
+    }
+    expect(by(ENEMY_TURNS.fire + 5)).toMatchObject({ action: 'drone_fire', clock: 5, next: ENEMY_TURNS.idle + 2 });
+    expect(by(ENEMY_TURNS.strike + 11)).toMatchObject({ action: 'strike', clock: 11, next: ENEMY_TURNS.idle + 5 });
+    expect(jobs.every(j => j.delays.length === j.frames)).toBe(true);
+    // (a blade has no shot, in any facing)
+    expect(enemyJobs(4, undefined, 'blade', true).some(j => j.anim >= ENEMY_TURNS.fire && j.anim < ENEMY_TURNS.strike)).toBe(false);
+  });
+
   it("cuts its still from its idle, a crew card's from the front stand", () => {
     expect(stillAnim(enemyJobs(6))).toBe(ENEMY_ANIM.idle);
     expect(stillAnim(animJobs())).toBe(STILL_ANIM);
@@ -257,7 +277,7 @@ describe('an enemy', () => {
   it('is a character like any other: the schema takes the borg style and the enemy block', () => {
     writeFileSync(join(dir, 'd.yaml'), 'id: d\nname: D\nheight: 1.8\nskin: "#999999"\nenemy: { clock: 6 }\nhuman: { gender: 1 }\nuniform: { style: borg, department: "#ff2a1a" }\n');
     const [d] = loadCast(dir);
-    expect(d!.enemy).toEqual({ clock: 6, weapon: 'arm' });
+    expect(d!.enemy).toEqual({ clock: 6, weapon: 'arm', turns: false });
     expect(d!.uniform).toMatchObject({ style: 'borg', pips: 0 });
   });
 });
