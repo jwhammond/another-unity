@@ -9,10 +9,11 @@ import { stringify } from 'yaml';
 import { importMedia } from '../api';
 import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
-import { useGameView } from '../map/gameView';
-import { playTeam, playUrl } from '../map/mapEdits';
+import { LAYOUT, useGameView } from '../map/gameView';
+import { playTeam, playUrl, type FileChange } from '../map/mapEdits';
 import { SceneList } from '../map/SceneList';
 import { mediaUrl } from '../media';
+import { items, objectPaths } from '../model/items';
 import { entryPoints, type Px, type SceneDraft } from '../model/scene';
 import type { YamlEdit } from '../model/yamlEdit';
 import { VIEW_ONLY } from '../store';
@@ -20,6 +21,7 @@ import { TeamPicker } from '../ui/TeamPicker';
 import { BackgroundPanel } from './BackgroundPanel';
 import { HotspotPanel } from './HotspotPanel';
 import { PICTURE, presentationText, type PictureImport } from './importPicture';
+import { ItemTool, useItemTool } from './ItemTool';
 import { addMask, cutMask, maskEntry, maskName, maskObject, maskObjectPath, masksOf, removeMask, type MaskValue } from './mask';
 import { SceneCanvas, type Picked } from './SceneCanvas';
 import { applyScene, draftOf, objectFile, sceneFiles, unique, type SceneAction, type Tool } from './sceneEdit';
@@ -67,6 +69,21 @@ export function SceneScreen(): JSX.Element | null {
     }
   }, [files, scene]);
 
+  const itemIds = useMemo(() => (c ? items(c, objectPaths(files)) : []), [c, files]);
+
+  /** Writes the changes to the game's files (a null text deletes one). */
+  const writeChanges = (changes: FileChange[]) => {
+    for (const f of changes) {
+      if (f.text === null) remove(f.path);
+      else if (f.text !== files.get(f.path)?.text) write(f.path, f.text);
+    }
+  };
+  const itemTool = useItemTool({
+    c, files, scene, draft: read && 'draft' in read ? read.draft : undefined, media: state.media, layoutText: textOf(LAYOUT),
+    presentation: view?.presentation, write: writeChanges, fail: setError,
+    placed: item => { setLocal(null); select({ object: item }); },
+  });
+
   // (a new scene starts with nothing picked or half drawn, and with a tool it has)
   useEffect(() => {
     setDrawing(undefined);
@@ -87,12 +104,7 @@ export function SceneScreen(): JSX.Element | null {
     const current: SceneDraft = { ...read.draft, ...(drawingNow.current ? { drawing: drawingNow.current } : {}) };
     try {
       const next = applyScene(current, a);
-      if (a.type !== 'floorPoint' && a.type !== 'maskPoint') {
-        for (const f of sceneFiles(next, c, files)) {
-          if (f.text === null) remove(f.path);
-          else if (f.text !== files.get(f.path)?.text) write(f.path, f.text);
-        }
-      }
+      if (a.type !== 'floorPoint' && a.type !== 'maskPoint') writeChanges(sceneFiles(next, c, files));
       setDrawing(next.drawing);
       setError(null);
       return next;
@@ -212,7 +224,10 @@ export function SceneScreen(): JSX.Element | null {
   const plateUrl = picture && imports > 0 ? `${picture}?t=${imports}` : picture;
   const playFrom = picked && 'entry' in picked ? picked.entry : scene === c.start.screen ? c.start.entrance : entries[0];
   const own = view.problems.filter(p => p.screen === scene);
-  const masks = masksOf(view.presentation, scene);
+  const layers = masksOf(view.presentation, scene);
+  // (a placed item's picture is drawn over the plate, not cut from it)
+  const masks = layers.filter(m => !m.card);
+  const cards = layers.filter(m => m.card).map(m => ({ object: m.object, rect: m.rect, url: state.media.includes(m.image) ? mediaUrl(m.image) : undefined }));
   const outlines = masks.map(m => ({ object: m.object, name: maskName(scene, m.object), rect: m.rect }));
   const walkable = draft.kind === 'walkable';
 
@@ -299,6 +314,7 @@ export function SceneScreen(): JSX.Element | null {
     <div class="scene">
       <div class="scene-main">
         <Tools kind={draft.kind} tool={tool} options={options} cursor={cursor} onTool={t => { setTool(t); setDrawing(undefined); dropMask(); }} onOptions={setOptions} />
+        {tool === 'item' && <ItemTool c={c} items={itemIds} scene={scene} names={view.names} tool={itemTool} />}
         <div class="scene-stage">
           <SceneCanvas
             draft={draft}
@@ -309,12 +325,14 @@ export function SceneScreen(): JSX.Element | null {
             labels={labels}
             entries={entries}
             masks={outlines}
+            cards={cards}
             editable={!VIEW_ONLY}
             cut={mask?.points}
             onAction={act}
             onPick={pick}
             onCursor={setCursor}
             onMaskClose={closeMask}
+            onItemAt={itemTool.placeAt}
           />
         </div>
         <p class="scene-status">
@@ -344,9 +362,11 @@ export function SceneScreen(): JSX.Element | null {
             names={view.names}
             walkable={walkable}
             file={objectFile(files, scene, pickedHotspot.object)?.path}
+            items={itemIds}
             actions={actions}
             onPick={object => pick({ object })}
             onEdit={editObject}
+            onOpenItem={item => select({ tab: 'items', item })}
           />
         ) : (
           <Panel title="Scene" colour="#cc6666" actions={actions}>
@@ -438,7 +458,7 @@ const VIEW_HINT = 'Click to pick.';
 /** What the tool does, under the picture. */
 function hint(tool: Tool, d: SceneDraft, plate: boolean, naming: boolean): string {
   switch (tool) {
-    case 'select': return 'Click to pick; drag to move. Delete removes what is picked.';
+    case 'select': return "Click to pick; drag to move; drag a picked item's corner to size it. Delete removes what is picked.";
     case 'floor': return d.drawing ? 'Click to add a corner; click the first, double-click or press Enter to close; Escape to stop.' : 'Click to start a floor polygon.';
     case 'hotspot': return 'Drag a box over something to look at or talk to.';
     case 'exit': return 'Drag a box over a way out.';
@@ -448,6 +468,10 @@ function hint(tool: Tool, d: SceneDraft, plate: boolean, naming: boolean): strin
       if (!plate) return 'Import a picture first: a mask is cut from it.';
       if (naming) return 'Name the mask and cut it from the picture; characters below its lowest point walk in front of it.';
       return d.drawing ? 'Click to add a corner; click the first, double-click or press Enter to close; Escape to stop.' : 'Click around something characters walk behind.';
+    case 'item':
+      return d.kind === 'walkable'
+        ? 'Pick an item, then click where it stands (its bottom middle): it is sized by the scale and its height on the Items tab. With Select, drag it to move it or its corner to size it.'
+        : 'Pick an item, then click where it stands (its bottom middle). With Select, drag it to move it or its corner to size it.';
   }
 }
 

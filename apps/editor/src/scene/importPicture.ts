@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * A scene's picture or depth map, made in ComfyUI, copied into the game's art/ under the scene's name and named in
- * presentation.yaml's art.rooms (spec §6.2's background panel).
+ * presentation.yaml's art.rooms (spec §6.2's background panel). An item's icon and scene picture are copied the same way
+ * (spec 2026-12-26-editor-items).
  */
 import { isMap, parseDocument } from 'yaml';
 import { importMedia } from '../api';
@@ -21,6 +22,15 @@ export function checkPicture(width: number, height: number): string[] {
 export function pictureFiles(screen: string, kind: 'plate' | 'depth', ext: string): { media: string; presentationEdit: PresentationEdit } {
   const media = `art/rooms/${screen.replace('.', '/')}/${kind}.${ext}`;
   return { media, presentationEdit: { path: ['art', 'rooms', screen, kind], value: media } };
+}
+
+/**
+ * Where the item's picture goes (art/items/<id>/<kind>.<ext>). The icon is named in art.icons; the scene picture is named
+ * only by the scenes it is placed in.
+ */
+export function itemPictureFiles(id: string, kind: 'icon' | 'picture', ext: string): { media: string; presentationEdit: PresentationEdit | null } {
+  const media = `art/items/${id}/${kind}.${ext}`;
+  return { media, presentationEdit: kind === 'icon' ? { path: ['art', 'icons', id], value: media } : null };
 }
 
 /** A value set in presentation.yaml (a YamlEdit). */
@@ -62,10 +72,10 @@ export const browserIO: PictureIO = {
   send: importMedia,
 };
 
-export interface PictureImport {
+export interface PictureImport<Edit = PresentationEdit> {
   ok: boolean;
   media: string;
-  presentationEdit: PresentationEdit;
+  presentationEdit: Edit;
   width: number;
   height: number;
   /** How the picture's size is off (it is imported all the same). */
@@ -74,14 +84,16 @@ export interface PictureImport {
   problems: string[];
 }
 
-/**
- * Copies the picture into the game as the scene's plate or depth map. A size other than 1280×960 is a warning, not a
- * refusal. The caller sets presentationEdit, once it is ok.
- */
-export async function importPicture(screen: string, kind: 'plate' | 'depth', file: File, io: PictureIO = browserIO): Promise<PictureImport> {
+/** Checks the file is a picture the game takes and copies it to the place `files` gives for its extension. */
+async function copyPicture<Edit>(
+  files: (ext: string) => { media: string; presentationEdit: Edit },
+  file: File,
+  io: PictureIO,
+  check: (width: number, height: number) => string[] = () => [],
+): Promise<PictureImport<Edit>> {
   const ext = EXTENSIONS[file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()];
-  const { media, presentationEdit } = pictureFiles(screen, kind, ext ?? 'png');
-  const failed = (problems: string[]): PictureImport => ({ ok: false, media, presentationEdit, width: 0, height: 0, warnings: [], problems });
+  const { media, presentationEdit } = files(ext ?? 'png');
+  const failed = (problems: string[]): PictureImport<Edit> => ({ ok: false, media, presentationEdit, width: 0, height: 0, warnings: [], problems });
   if (!ext) return failed([`${file.name}: a picture is a .webp, .png or .jpg file`]);
   let size: { width: number; height: number };
   try {
@@ -90,5 +102,23 @@ export async function importPicture(screen: string, kind: 'plate' | 'depth', fil
     return failed([`${file.name}: not a picture the browser can read`]);
   }
   const sent = await io.send(media, file);
-  return { ok: sent.ok, media, presentationEdit, ...size, warnings: checkPicture(size.width, size.height), problems: sent.problems };
+  return { ok: sent.ok, media, presentationEdit, ...size, warnings: check(size.width, size.height), problems: sent.problems };
+}
+
+/**
+ * Copies the picture into the game as the scene's plate or depth map. A size other than 1280×960 is a warning, not a
+ * refusal. The caller sets presentationEdit, once it is ok.
+ */
+export function importPicture(screen: string, kind: 'plate' | 'depth', file: File, io: PictureIO = browserIO): Promise<PictureImport> {
+  return copyPicture(ext => pictureFiles(screen, kind, ext), file, io, checkPicture);
+}
+
+/** Copies the picture into the game as the item's icon or scene picture, of any shape. The caller sets any presentationEdit, once it is ok. */
+export function importItemPicture(
+  id: string,
+  kind: 'icon' | 'picture',
+  file: File,
+  io: PictureIO = browserIO,
+): Promise<PictureImport<PresentationEdit | null>> {
+  return copyPicture(ext => itemPictureFiles(id, kind, ext), file, io);
 }

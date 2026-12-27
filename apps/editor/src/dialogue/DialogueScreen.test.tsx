@@ -56,6 +56,7 @@ function files() {
     'objects/crew/tal.yaml': stringify({ id: 'tal', name: 'Tal', screen: null, crew: true }),
     'objects/crew/okafor.yaml': stringify({ id: 'okafor', name: 'Okafor', screen: null, crew: true }),
     'objects/kessa/vashti.yaml': stringify({ id: 'vashti', name: 'Vashti', screen: 'kessa.ruins', talk: '@archive,1' }),
+    'objects/items/key.yaml': stringify({ id: 'key', name: 'Key', screen: null }),
     'flags.yaml': stringify({ vashti_trust: { kind: 'counter' } }),
     'conversations/archive.yaml': ARCHIVE,
   };
@@ -147,6 +148,24 @@ describe('the dialogue screen', () => {
     expect(parse(pending()).responses[2].who).toEqual(['okafor', 'tal']);
     expect(box('Okafor').disabled).toBe(false);
     expect(pending()).toContain('who: [okafor, tal]');
+  });
+
+  it('the choice panel gives and takes items, listing items from their files', async () => {
+    await act(() => { button('+ give item').click(); });
+    expect(parse(pending()).responses[0].results[0][0].do[1]).toEqual({ alter: { object: 'key', get: true, active: true } });
+    expect([...root.querySelectorAll('[aria-label="Results"] [aria-label="Item"] option')].map(o => o.textContent)).toEqual(['Key']);
+    await change('Item change', 'take');
+    expect(parse(pending()).responses[0].results[0][0].do[1]).toEqual({ alter: { object: 'key', active: false } });
+    expect(text('[aria-label="Choice 1a"] .script-tags')).toContain('takes key');
+    render(null, root);
+    mode.view = true;
+    await mount();
+    expect(text('[aria-label="Results"] .hotspot-effects')).toBe('then add 1 to vashti_trust, take Key');
+  });
+
+  it('speakers are the cast and the objects that are not items, an item with no inventory key among them', async () => {
+    await act(() => { editor.write('objects/kessa/torch.yaml', stringify({ id: 'torch', name: 'Torch', screen: 'kessa.ruins' })); });
+    expect([...root.querySelectorAll('[aria-label="Speaker"]')[0].querySelectorAll('option')].map(o => o.textContent)).toEqual(['Reyes', 'Tal', 'Okafor', 'Vashti', 'Torch']);
   });
 
   it('adds a conversation with one menu and one choice', async () => {

@@ -45,6 +45,7 @@ export function MapScreen(): JSX.Element | null {
         <MapGraph
           nodes={graph.nodes}
           edges={graph.edges}
+          objects={c.objects}
           layout={layout}
           names={names}
           start={c.start.screen}

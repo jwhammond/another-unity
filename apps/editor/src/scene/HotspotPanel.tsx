@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The picked hotspot (spec §6.2): its name and look text, the line each item used on it gets, where it leads with the
- * line while it's locked, who it talks as, a ship station's placeholder, and the scene's other hotspots.
+ * line while it's locked, who it talks as, a ship station's placeholder, and the scene's other hotspots. An item's
+ * shows its look text (edited on the Items tab), the line said as it is picked up, and the line each item used on it gets.
  */
 import type { JSX } from 'preact';
 import type { GameContent, Line, ObjectDef } from '@another-unity/engine';
@@ -10,11 +11,13 @@ import { Panel } from '../frame/Panel';
 import { conditionText } from '../map/MapGraph';
 import type { YamlEdit } from '../model/yamlEdit';
 import { entryPoints, type DraftHotspot } from '../model/scene';
+import { readPickup } from '../model/items';
 import { VIEW_ONLY } from '../store';
-import { FlagEffects, FlagTests, optionsWith } from '../ui/flagEditors';
-import { ANYTHING, hotspotEdits, readHotspot, STATIONS, writeHotspot, type HotspotRules, type HotspotUse, type Station } from './hotspotRules';
+import { CarryTests, Effects, FlagTests, optionsWith } from '../ui/flagEditors';
+import { ANYTHING, hotspotEdits, readHotspot, STATIONS, writeHotspot, type HotspotExit, type HotspotRules, type HotspotUse, type Station } from './hotspotRules';
+import { pickupLineEdits } from './itemPlacement';
 
-export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walkable, file, actions, onPick, onEdit }: {
+export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walkable, file, items, actions, onPick, onEdit, onOpenItem }: {
   c: GameContent;
   scene: string;
   hotspot: DraftHotspot;
@@ -26,9 +29,13 @@ export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walka
   walkable: boolean;
   /** The hotspot's object file, if the game has one. */
   file: string | undefined;
+  /** The game's item ids. */
+  items: string[];
   actions: { label: string; onClick(): void }[];
   onPick(object: string): void;
   onEdit(path: string, edits: YamlEdit[]): void;
+  /** Opens the item on the Items tab. */
+  onOpenItem(item: string): void;
 }): JSX.Element {
   const def = c.objects[hotspot.object];
   const [x0, y0, x1, y1] = hotspot.rect;
@@ -43,9 +50,11 @@ export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walka
           <div><dt>Box</dt><dd>{x0}, {y0} · {x1 - x0} × {y1 - y0}</dd></div>
           {walkable && <div><dt>Walk to</dt><dd>{hotspot.walkTo ? `${hotspot.walkTo.x}, ${hotspot.walkTo.y}` : 'none'}</dd></div>}
         </dl>
-        {def && file
-          ? <Rules c={c} scene={scene} hotspot={hotspot} def={def} names={names} set={next => change(def, file, onEdit, next)} />
-          : <p class="empty">Its object isn't in the game yet.</p>}
+        {!def || !file
+          ? <p class="empty">Its object isn't in the game yet.</p>
+          : hotspot.kind === 'item'
+            ? <ItemRules c={c} def={def} items={items} set={next => change(def, file, onEdit, next)} onEdit={edits => onEdit(file, edits)} onOpenItem={onOpenItem} />
+            : <Rules c={c} scene={scene} hotspot={hotspot} def={def} names={names} items={items} set={next => change(def, file, onEdit, next)} />}
         <section aria-label="In this scene">
           <h4 class="rule" style={{ '--colour': '#9999ff' }}><span>In this scene</span></h4>
           <ul class="scene-items">
@@ -71,26 +80,18 @@ function change(def: ObjectDef, file: string, onEdit: (path: string, edits: Yaml
 
 const nameOf = (c: GameContent, id: string) => c.objects[id]?.name ?? id;
 
-function Rules({ c, scene, hotspot, def, names, set }: {
+function Rules({ c, scene, hotspot, def, names, items, set }: {
   c: GameContent;
   scene: string;
   hotspot: DraftHotspot;
   def: ObjectDef;
   names: Record<string, string>;
+  items: string[];
   set(next: Partial<HotspotRules>): void;
 }): JSX.Element {
   const rules = readHotspot(def);
-  const crew = Object.values(c.objects).filter(o => o.crew).map(o => o.id).sort();
-  const items = Object.values(c.objects).filter(o => o.inventory).map(o => o.id).sort();
-  const speaker = c.objects[c.start.leader]?.crew ? c.start.leader : crew[0] ?? c.start.leader;
+  const { crew, speaker } = voices(c);
   const goes = hotspot.kind === 'exit' || hotspot.kind === 'beam' || rules.exit !== null;
-
-  const setUse = (i: number, u: HotspotUse | null) =>
-    set({ uses: u ? rules.uses.map((x, j) => (j === i ? u : x)) : rules.uses.filter((_, j) => j !== i) });
-  const addUse = () => {
-    const free = items.find(id => !rules.uses.some(u => u.item === id)) ?? ANYTHING;
-    set({ uses: [...rules.uses, { item: free, speaker, line: { text: '' }, effects: [] }] });
-  };
 
   return (
     <>
@@ -99,31 +100,9 @@ function Rules({ c, scene, hotspot, def, names, set }: {
         <LineText line={rules.look} label="Look text" none="no look text" onChange={look => set({ look })} />
       </section>
 
-      {goes && <ExitRows c={c} scene={scene} rules={rules} beam={hotspot.kind === 'beam'} names={names} crew={crew} speaker={speaker} set={set} />}
+      {goes && <ExitRows c={c} scene={scene} rules={rules} beam={hotspot.kind === 'beam'} names={names} crew={crew} speaker={speaker} items={items} set={set} />}
 
-      <section aria-label="When used">
-        <h4 class="rule" style={{ '--colour': '#ffaa33' }}><span>When used</span></h4>
-        {rules.uses.length === 0 && <p class="empty">nothing said</p>}
-        {rules.uses.map((u, i) => (
-          <div class="hotspot-use" key={i}>
-            {VIEW_ONLY
-              ? <dl class="rows"><div><dt>{u.item === ANYTHING ? 'Anything else' : nameOf(c, u.item)}</dt><dd>{nameOf(c, u.speaker)}</dd></div></dl>
-              : (
-                <div class="hotspot-row">
-                  <select aria-label="Item" value={u.item} onChange={e => setUse(i, { ...u, item: e.currentTarget.value })}>
-                    {(u.item === ANYTHING ? items : optionsWith(items, u.item)).map(id => <option key={id} value={id}>{nameOf(c, id)}</option>)}
-                    <option value={ANYTHING}>Anything else</option>
-                  </select>
-                  <Speaker crew={crew} c={c} value={u.speaker} onChange={s => setUse(i, { ...u, speaker: s })} />
-                  <button type="button" class="hotspot-remove" aria-label="Remove this use" onClick={() => setUse(i, null)}>×</button>
-                </div>
-              )}
-            <LineText line={u.line} label="Line" none="" onChange={line => setUse(i, { ...u, line: line ?? { text: '' } })} />
-            <FlagEffects flags={c.flags} effects={u.effects} onChange={effects => setUse(i, { ...u, effects })} />
-          </div>
-        ))}
-        <EditOnly><button type="button" class="scene-button" onClick={addUse}>Add a use</button></EditOnly>
-      </section>
+      <Uses c={c} rules={rules} items={items} set={set} />
 
       <section aria-label="Talk">
         <h4 class="rule" style={{ '--colour': '#cc99cc' }}><span>Talk</span></h4>
@@ -149,8 +128,91 @@ function Rules({ c, scene, hotspot, def, names, set }: {
   );
 }
 
+/** The crew who can speak a line, and who does unless picked otherwise (the leader). */
+function voices(c: GameContent): { crew: string[]; speaker: string } {
+  const crew = Object.values(c.objects).filter(o => o.crew).map(o => o.id).sort();
+  return { crew, speaker: c.objects[c.start.leader]?.crew ? c.start.leader : crew[0] ?? c.start.leader };
+}
+
+/** The line each item used on it gets, and its effects. */
+function Uses({ c, rules, items, set }: { c: GameContent; rules: HotspotRules; items: string[]; set(next: Partial<HotspotRules>): void }): JSX.Element {
+  const { crew, speaker } = voices(c);
+  const setUse = (i: number, u: HotspotUse | null) =>
+    set({ uses: u ? rules.uses.map((x, j) => (j === i ? u : x)) : rules.uses.filter((_, j) => j !== i) });
+  const addUse = () => {
+    const free = items.find(id => !rules.uses.some(u => u.item === id)) ?? ANYTHING;
+    set({ uses: [...rules.uses, { item: free, speaker, line: { text: '' }, effects: [] }] });
+  };
+  return (
+    <section aria-label="When used">
+      <h4 class="rule" style={{ '--colour': '#ffaa33' }}><span>When used</span></h4>
+      {rules.uses.length === 0 && <p class="empty">nothing said</p>}
+      {rules.uses.map((u, i) => (
+        <div class="hotspot-use" key={i}>
+          {VIEW_ONLY
+            ? <dl class="rows"><div><dt>{u.item === ANYTHING ? 'Anything else' : nameOf(c, u.item)}</dt><dd>{nameOf(c, u.speaker)}</dd></div></dl>
+            : (
+              <div class="hotspot-row">
+                <select aria-label="Item" value={u.item} onChange={e => setUse(i, { ...u, item: e.currentTarget.value })}>
+                  {(u.item === ANYTHING ? items : optionsWith(items, u.item)).map(id => <option key={id} value={id}>{nameOf(c, id)}</option>)}
+                  <option value={ANYTHING}>Anything else</option>
+                </select>
+                <Speaker crew={crew} c={c} value={u.speaker} onChange={s => setUse(i, { ...u, speaker: s })} />
+                <button type="button" class="hotspot-remove" aria-label="Remove this use" onClick={() => setUse(i, null)}>×</button>
+              </div>
+            )}
+          <LineText line={u.line} label="Line" none="" onChange={line => setUse(i, { ...u, line: line ?? { text: '' } })} />
+          <Effects flags={c.flags} items={items} objects={c.objects} effects={u.effects} onChange={effects => setUse(i, { ...u, effects })} />
+        </div>
+      ))}
+      <EditOnly><button type="button" class="scene-button" onClick={addUse}>Add a use</button></EditOnly>
+    </section>
+  );
+}
+
+/** An item's rules: its look text (the Items tab's to edit), the line said as it is picked up, and its uses. */
+function ItemRules({ c, def, items, set, onEdit, onOpenItem }: {
+  c: GameContent;
+  def: ObjectDef;
+  items: string[];
+  set(next: Partial<HotspotRules>): void;
+  onEdit(edits: YamlEdit[]): void;
+  onOpenItem(item: string): void;
+}): JSX.Element {
+  const { crew, speaker } = voices(c);
+  const pickup = readPickup(def);
+  const said = (next: { speaker: string; line: Line } | null) => {
+    const edits = pickupLineEdits(def, next);
+    if (edits && edits.length > 0) onEdit(edits);
+  };
+  return (
+    <>
+      <section aria-label="Look">
+        <h4 class="rule" style={{ '--colour': '#99ccff' }}><span>Look</span></h4>
+        {def.description?.text ? <p class="hotspot-line">“{def.description.text}”</p> : <p class="empty">no look text</p>}
+        <button type="button" class="item-link" onClick={() => onOpenItem(def.id)}>Edit in Items</button>
+      </section>
+
+      <section aria-label="Picked up">
+        <h4 class="rule" style={{ '--colour': '#ffcc66' }}><span>Picked up</span></h4>
+        {!pickup ? <p class="empty">by hand-written rules</p> : (
+          <>
+            {pickup.said && (VIEW_ONLY
+              ? <dl class="rows"><div><dt>Says</dt><dd>{nameOf(c, pickup.said.speaker)}</dd></div></dl>
+              : <div class="hotspot-row"><Speaker c={c} crew={crew} value={pickup.said.speaker} onChange={s => said({ ...pickup.said!, speaker: s })} /></div>)}
+            <LineText line={pickup.said?.line ?? null} label="Pick-up line" none="nothing said"
+              onChange={line => said(line ? { speaker: pickup.said?.speaker ?? speaker, line } : null)} />
+          </>
+        )}
+      </section>
+
+      <Uses c={c} rules={readHotspot(def)} items={items} set={set} />
+    </>
+  );
+}
+
 /** A line's text: a box to type it in, or the line quoted in view mode. An emptied box clears an optional line. */
-function LineText({ line, label, none, onChange }: { line: Line | null; label: string; none: string; onChange(line: Line | null): void }): JSX.Element | null {
+export function LineText({ line, label, none, onChange }: { line: Line | null; label: string; none: string; onChange(line: Line | null): void }): JSX.Element | null {
   if (VIEW_ONLY) return line?.text ? <p class="hotspot-line">“{line.text}”</p> : none ? <p class="empty">{none}</p> : null;
   return (
     <textarea class="hotspot-text" aria-label={label} rows={2} value={line?.text ?? ''}
@@ -171,7 +233,7 @@ function Speaker({ c, crew, value, onChange }: { c: GameContent; crew: string[];
 }
 
 /** Where the exit goes, on which condition, and the line while it's locked. */
-function ExitRows({ c, scene, rules, beam, names, crew, speaker, set }: {
+function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
   c: GameContent;
   scene: string;
   rules: HotspotRules;
@@ -179,6 +241,7 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, set }: {
   names: Record<string, string>;
   crew: string[];
   speaker: string;
+  items: string[];
   set(next: Partial<HotspotRules>): void;
 }): JSX.Element {
   const exit = rules.exit;
@@ -187,16 +250,24 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, set }: {
   const goTo = (to: string) => {
     if (!to) return set({ exit: null });
     const entry = entriesOf(to)[0];
-    if (entry) set({ exit: { to, entry, beam: exit?.beam ?? beam, onlyIf: exit?.onlyIf ?? [], locked: exit?.locked ?? null } });
+    if (entry) set({ exit: { to, entry, beam: exit?.beam ?? beam, onlyIf: exit?.onlyIf ?? [], carrying: exit?.carrying ?? [], locked: exit?.locked ?? null } });
+  };
+
+  const gated = exit !== null && exit.onlyIf.length + exit.carrying.length > 0;
+  /** Changes what the exit waits on; with nothing left to wait on, there is no locked line. */
+  const gate = (e: HotspotExit, next: Partial<HotspotExit>) => {
+    const out = { ...e, ...next };
+    set({ exit: out.onlyIf.length + out.carrying.length > 0 ? out : { ...out, locked: null } });
   };
 
   if (VIEW_ONLY) {
+    const onlyIf = exit ? conditionText({ flags: exit.onlyIf, carrying: exit.carrying.map(t => t.item) }, c.objects) : '';
     return (
       <section aria-label="Goes to">
         <h4 class="rule" style={{ '--colour': '#ffbb99' }}><span>{beam ? 'Beams to' : 'Goes to'}</span></h4>
         <dl class="rows">
           <div><dt>Goes to</dt><dd>{exit ? `${names[exit.to] ?? exit.to} · ${exit.entry}` : 'nowhere yet'}</dd></div>
-          {exit && exit.onlyIf.length > 0 && <div><dt>Only if</dt><dd>{conditionText(exit.onlyIf)}</dd></div>}
+          {onlyIf && <div><dt>Only if</dt><dd>{onlyIf}</dd></div>}
         </dl>
         {exit?.locked && (
           <>
@@ -226,8 +297,9 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, set }: {
       {exit && (
         <>
           <h4 class="rule" style={{ '--colour': '#ff9944' }}><span>Only if</span></h4>
-          <FlagTests flags={c.flags} tests={exit.onlyIf} onChange={onlyIf => set({ exit: { ...exit, onlyIf, ...(onlyIf.length === 0 ? { locked: null } : {}) } })} />
-          {exit.onlyIf.length > 0 && (
+          <FlagTests flags={c.flags} tests={exit.onlyIf} always={exit.carrying.length === 0} onChange={onlyIf => gate(exit, { onlyIf })} />
+          <CarryTests items={items} objects={c.objects} tests={exit.carrying} checksElsewhere={0} onChange={carrying => gate(exit, { carrying })} />
+          {gated && (
             <>
               <h4 class="rule" style={{ '--colour': '#cc6666' }}><span>While locked</span></h4>
               <div class="hotspot-row">

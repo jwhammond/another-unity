@@ -2,10 +2,10 @@
 /** The connections graph: a card per scene in its place's band, arrows for the exits and beams between them. */
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { FlagTest } from '@another-unity/engine';
+import type { FlagTest, GameContent } from '@another-unity/engine';
 import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
-import type { EditorLayout, SceneEdge, SceneNode } from '../model/graph';
+import type { EdgeCondition, EditorLayout, SceneEdge, SceneNode } from '../model/graph';
 import { VIEW_ONLY } from '../store';
 
 export const CARD_W = 136;
@@ -95,8 +95,9 @@ const testText = (t: FlagTest): string =>
       : t.atMost !== undefined ? `${t.flag} ≤ ${t.atMost}`
         : t.is === false ? `not ${t.flag}` : t.flag;
 
-/** A flag condition for people: 'door_open and not alarm'. */
-export const conditionText = (tests: FlagTest[]): string => tests.map(testText).join(' and ');
+/** A condition for people: 'door_open and not alarm and carrying Brass key'. */
+export const conditionText = ({ flags, carrying }: EdgeCondition, objects: GameContent['objects']): string =>
+  [...flags.map(testText), ...carrying.map(id => `carrying ${objects[id]?.name ?? id}`)].join(' and ');
 
 /** One arrow on the map: the edges between two scenes of one kind, with heads where they lead. */
 interface Arrow {
@@ -104,7 +105,7 @@ interface Arrow {
   to: string;
   back: boolean;
   kind: SceneEdge['kind'];
-  condition: FlagTest[] | null;
+  condition: EdgeCondition | null;
   /** How far to one side it is drawn, beside another arrow between the same scenes. */
   offset: number;
 }
@@ -150,9 +151,11 @@ type Press =
   | { mode: 'move'; scene: string; dx: number; dy: number; startX: number; startY: number; at: { x: number; y: number }; moved: boolean }
   | { mode: 'link'; scene: string; to: { x: number; y: number } };
 
-export function MapGraph({ nodes, edges, layout, names, start, unreachable, selected, onSelect, onMove, onLink, onLinkButton }: {
+export function MapGraph({ nodes, edges, objects, layout, names, start, unreachable, selected, onSelect, onMove, onLink, onLinkButton }: {
   nodes: SceneNode[];
   edges: SceneEdge[];
+  /** The game's objects, to name the items an exit waits on. */
+  objects: GameContent['objects'];
   layout: EditorLayout;
   /** People's names for scenes, by id. */
   names: Record<string, string>;
@@ -260,7 +263,7 @@ export function MapGraph({ nodes, edges, layout, names, start, unreachable, sele
               const q = edgeOf(to, { x: a0.x + nx, y: a0.y + ny }, nx, ny);
               const colour = a.kind === 'beam' ? BEAM : a.condition ? CONDITIONAL : EXIT;
               const head = `url(#map-head-${colour.slice(1)})`;
-              const when = a.condition ? conditionText(a.condition) : '';
+              const when = a.condition ? conditionText(a.condition, objects) : '';
               const label = `${a.back ? `Two-way ${a.kind} between` : `${a.kind === 'beam' ? 'Beam' : 'Exit'} from`} ${names[a.from]} ${a.back ? 'and' : 'to'} ${names[a.to]}${when ? `, when ${when}` : ''}`;
               return (
                 <g key={`${a.from}-${a.to}-${a.kind}`} class="map-edge" role="img" aria-label={label}>

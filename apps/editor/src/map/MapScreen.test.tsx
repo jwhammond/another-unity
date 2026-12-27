@@ -129,6 +129,22 @@ describe('the map screen', () => {
     expect(el.querySelector('.scene-problems')?.textContent).toContain('no way from the start reaches this scene');
   });
 
+  it('shows an exit gated on carrying as one with a condition, naming the item', async () => {
+    const el = await mount();
+    await act(() => {
+      editor.write('objects/items/key.yaml', stringify({ id: 'key', name: 'Brass key', screen: null }));
+      editor.write('objects/away/cave/door.yaml', stringify({
+        id: 'away.cave.door', name: 'Door', screen: 'away.cave',
+        on: { use: [{ when: { other: '$none', checks: [{ object: 'key', status: 'inInventory' }] }, do: [{ screen: { to: 'away.landing', entrance: 'arrival' } }] }] },
+      }));
+    });
+    const arrow = el.querySelector('.map-edge')!;
+    expect(arrow.getAttribute('aria-label')).toBe('Exit from cave to landing, when carrying Brass key');
+    expect(arrow.querySelector('path')!.getAttribute('stroke-dasharray')).toBe('5 5');
+    await act(() => { card(el, 'away.cave').click(); });
+    expect(el.querySelector('[aria-label="Exits"]')!.textContent).toContain('landing · if carrying Brass key');
+  });
+
   it('dragging a card writes its position to editor.yaml', async () => {
     const el = await mount();
     const c = card(el, 'ship.bridge');

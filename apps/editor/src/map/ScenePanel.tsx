@@ -61,7 +61,7 @@ export function ScenePanel({ c, node, place, names, edges, problems, plate, onOp
               {exits.map(e => (
                 <div key={`${e.via}-${e.to}-${e.entry}`}>
                   <dt>{c.objects[e.via]?.name ?? e.via}</dt>
-                  <dd>{names[e.to] ?? e.to}{e.kind === 'beam' ? ' · beam' : ''}{e.condition ? ` · if ${conditionText(e.condition)}` : ''}</dd>
+                  <dd>{names[e.to] ?? e.to}{e.kind === 'beam' ? ' · beam' : ''}{e.condition ? ` · if ${conditionText(e.condition, c.objects)}` : ''}</dd>
                 </div>
               ))}
             </dl>

@@ -21,6 +21,8 @@ export interface MaskValue {
   image: string;
   rect: [number, number, number, number];
   depth: number;
+  /** A picture of its own drawn over the plate (a placed item's), not a cut of it. */
+  card?: true;
 }
 
 /** `<screen>.mask_<name>`. */

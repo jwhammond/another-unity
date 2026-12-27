@@ -4,7 +4,7 @@ import { parse, stringify } from 'yaml';
 import { parseGame, type GameContent, type ScreenDef } from '@another-unity/engine';
 import type { RoomFile } from '@another-unity/lift/room';
 import type { GameFile } from '../api';
-import { buildScene, entryPoints, SceneError, type SceneDraft } from '../model/scene';
+import { buildScene, entryPoints, SceneError, type DraftHotspot, type SceneDraft } from '../model/scene';
 import { applyScene, draftOf, sceneFiles, type SceneAction } from './sceneEdit';
 
 const LANDING: SceneDraft = {
@@ -46,7 +46,7 @@ function apply(files: Map<string, GameFile>, changes: { path: string; text: stri
 }
 
 const run = (d: SceneDraft, ...actions: SceneAction[]) => actions.reduce(applyScene, d);
-const box = (rect: [number, number, number, number], kind: 'look' | 'exit' | 'beam' | 'character' = 'look'): SceneAction => ({ type: 'hotspot', rect, kind });
+const box = (rect: [number, number, number, number], kind: DraftHotspot['kind'] = 'look'): SceneAction => ({ type: 'hotspot', rect, kind });
 
 describe('applyScene', () => {
   it('closing a floor with three or more points adds an open region', () => {
@@ -107,6 +107,18 @@ describe('applyScene', () => {
     expect(moved.entries).toMatchObject({ gate: { x: 300, y: 380 }, 'gate.1': { x: 340, y: 380 }, 'gate.2': { x: 260, y: 380 }, 'gate.3': { x: 340, y: 380 } });
     const gone = applyScene(moved, { type: 'delete', target: { entry: 'gate' } });
     expect(Object.keys(gone.entries)).toEqual(['arrival']);
+  });
+
+  it('places an item: a hotspot of its own id, walked to just below it on the floor; placing it again moves it', () => {
+    const d = applyScene(LANDING, { type: 'placeItem', item: 'rod', rect: [300, 200, 320, 230] });
+    // (its bottom middle, (310, 230), is above the floor: the walk-to point is on its back edge)
+    expect(d.hotspots).toEqual([{ object: 'rod', kind: 'item', rect: [300, 200, 320, 230], walkTo: { x: 310, y: 300 } }]);
+    const again = applyScene(d, { type: 'placeItem', item: 'rod', rect: [100, 400, 120, 430] });
+    expect(again.hotspots).toEqual([{ object: 'rod', kind: 'item', rect: [100, 400, 120, 430], walkTo: { x: 110, y: 442 } }]);
+    expect(applyScene(BRIDGE, { type: 'placeItem', item: 'rod', rect: [100, 100, 120, 130] }).hotspots)
+      .toEqual([{ object: 'rod', kind: 'item', rect: [100, 100, 120, 130] }]);
+    // (an item isn't drawn as a box)
+    expect(() => applyScene(LANDING, box([1, 1, 50, 50], 'item'))).toThrow(SceneError);
   });
 
   it('a click scene has no floor or scale figures', () => {

@@ -3,9 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { parseGame } from '@another-unity/engine';
+import { dragToInventory, settled } from '../../web/e2e/helpers';
 import { GAME, GAME_DIR } from './setup';
 
 const GUARD = 'away.cave.character';
+const KEEPER = 'away.landing.character';
+/** A 1×1 magenta PNG: the rod's icon, and so its picture in the scene. */
+const ICON = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z/AfAAQAAf8iCjrwAAAAAElFTkSuQmCC', 'base64');
 
 declare global {
   interface Window { __opened?: string[] }
@@ -46,8 +50,8 @@ async function opened(page: Page): Promise<URL> {
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-test('builds and plays a two-scene game', async ({ page, context }) => {
-  const errors: string[] = [];
+/** Opens the editor, with the tabs its Play buttons open recorded instead; page errors go to `errors`. */
+async function openEditor(page: Page, errors: string[]): Promise<void> {
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
     window.__opened = [];
@@ -60,6 +64,21 @@ test('builds and plays a two-scene game', async ({ page, context }) => {
   });
   await page.goto('/');
   await expect(page.locator('.frame-corner')).toHaveText(GAME);
+}
+
+/** Drags a box on the scene's picture, as the Hotspot tool draws one. */
+async function dragPicture(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const a = await onPicture(page, ...from);
+  const b = await onPicture(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.mouse.up();
+}
+
+test('builds and plays a two-scene game', async ({ page, context }) => {
+  const errors: string[] = [];
+  await openEditor(page, errors);
 
   // a walkable scene, and a way into it from the landing
   await button(page, 'Add scene').click();
@@ -84,12 +103,7 @@ test('builds and plays a two-scene game', async ({ page, context }) => {
   await expect(page.getByRole('region', { name: 'Entries' })).toContainText('arrival');
   await button(page, 'Hotspot').click();
   await page.getByLabel('Kind').selectOption('character');
-  const from = await onPicture(page, 420, 220);
-  const to = await onPicture(page, 480, 340);
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 5 });
-  await page.mouse.up();
+  await dragPicture(page, [420, 220], [480, 340]);
   await expect(page.locator('.scene-sub')).toHaveText(`Hotspot · character · ${GUARD}`);
 
   // its conversation: a choice with an exchange after it, and one the captain says their own way
@@ -141,9 +155,9 @@ test('builds and plays a two-scene game', async ({ page, context }) => {
   // line is saved first, then the game starts in the guard's scene and the captain talks to them, so its menu is up
   await button(page, 'Dialogue').click();
   await expect(page.locator('.choice-panel .scene-title')).toHaveText('Choice 1b');
-  await type(page, "Captain's line", 'We were just leaving.');
+  await type(page, "Captain Rowan's line", 'We were just leaving.');
   await expect(page.locator('.frame-title .save')).toHaveText('Save · 1');
-  await page.getByRole('group', { name: 'Away team' }).getByLabel('Officer').uncheck();
+  for (const other of ['Lieutenant Kesh', 'Lt. Commander Teague']) await page.getByRole('group', { name: 'Away team' }).getByLabel(other).uncheck();
   await button(page, 'Play this conversation').click();
   await expect(page.locator('.frame-title .save')).toHaveText('Saved');
   expect(parseGame(yamlFiles(GAME_DIR)).conversations.guard_talk.responses[1]).toMatchObject({ variants: { captain: { text: 'We were just leaving.' } } });
@@ -161,6 +175,96 @@ test('builds and plays a two-scene game', async ({ page, context }) => {
   // (the game lists a menu's choices last first, as the original does, each in the leader's words: the captain's for the second)
   expect(await play.evaluate(() => window.__au!.state().awayTeam)).toEqual(['captain']);
   await expect(menu.getByRole('button')).toHaveText(['We were just leaving.', 'Who goes there?']);
+
+  expect(errors).toEqual([]);
+});
+
+// (in the landing, with names of its own: it runs alone or after the test above)
+test('items: make one, place it, give another, pick it up in the game', async ({ page, context }) => {
+  const errors: string[] = [];
+  await openEditor(page, errors);
+
+  // the rod, with an icon
+  await button(page, 'Items').click();
+  const newItem = async (name: string) => {
+    await button(page, 'New item').click();
+    const add = page.getByRole('dialog', { name: 'New item' });
+    await add.getByLabel('Item name').fill(name);
+    await add.getByRole('button', { name: 'Add' }).click();
+    await expect(add).toBeHidden();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+  };
+  await newItem('Isolinear rod');
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Import icon').click();
+  await (await chooser).setFiles({ name: 'rod.png', mimeType: 'image/png', buffer: ICON });
+  await expect(page.getByRole('img', { name: 'icon' })).toBeVisible();
+
+  // placed in the landing with the Item tool
+  await button(page, 'Scene').click();
+  await page.locator('.scene-pick').getByRole('button', { name: /landing/i }).click();
+  await button(page, 'Item').click();
+  await button(page, 'Isolinear rod').click();
+  // (the tool reads the picture's shape first, and says to click again until it has)
+  await expect(async () => {
+    await clickPicture(page, 480, 420);
+    await expect(page.locator('.scene-sub')).toContainText('isolinear_rod', { timeout: 1_000 });
+  }).toPass();
+
+  // the key, and someone in the landing whose conversation gives it
+  await button(page, 'Items').click();
+  await newItem('Key');
+  await button(page, 'Scene').click();
+  await button(page, 'Hotspot').click();
+  await page.getByLabel('Kind').selectOption('character');
+  await dragPicture(page, [150, 240], [210, 370]);
+  await expect(page.locator('.scene-sub')).toHaveText(`Hotspot · character · ${KEEPER}`);
+  await button(page, 'Dialogue').click();
+  await button(page, 'New').click();
+  const conv = page.getByRole('dialog', { name: 'Add conversation' });
+  await conv.getByLabel('Id').fill('key_talk');
+  await conv.getByRole('button', { name: 'Add' }).click();
+  await type(page, 'Menu line', 'Have you a key?');
+  await button(page, '+ give item').click();
+  await page.getByLabel('Item', { exact: true }).selectOption('key');
+  // (a second choice: with only one, the game says it without putting up a menu)
+  await button(page, '+ choice').click();
+  await expect(page.locator('.choice-panel .scene-title')).toHaveText('Choice 1b');
+  await type(page, 'Menu line', 'Never mind.');
+  await button(page, 'Scene').click();
+  await page.getByLabel('Conversation').selectOption('key_talk');
+  await page.locator('.frame-title .save').click();
+  await expect(page.locator('.frame-title .save')).toHaveText('Saved');
+
+  // what was saved is a game the engine reads
+  const game = parseGame(yamlFiles(GAME_DIR));
+  expect(game.objects.isolinear_rod).toMatchObject({ name: 'Isolinear rod', screen: 'away.landing' });
+  expect(game.objects.key).toMatchObject({ name: 'Key', screen: null });
+  expect(game.conversations.key_talk.responses[0].results).toEqual([[{ do: [{ alter: { object: 'key', get: true, active: true } }] }]]);
+
+  // in the game: the guard's menu is up, and the choice hands the key over
+  await button(page, 'Dialogue').click();
+  await button(page, 'Play this conversation').click();
+  const talk = await opened(page);
+  expect(talk.searchParams.get('talkTo')).toBe(KEEPER);
+  const play = await context.newPage();
+  play.on('pageerror', e => errors.push(`game: ${e.message}`));
+  await play.goto(`${talk.href}&mute&speed=4`);
+  await play.waitForFunction(() => window.__au?.ready === true, undefined, { timeout: 90_000 });
+  const menu = play.getByRole('dialog', { name: 'Say' });
+  await expect(menu).toBeVisible({ timeout: 60_000 });
+  const inventory = play.getByRole('group', { name: /^Inventory/ });
+  await expect(inventory.getByRole('button')).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Have you a key?' }).click();
+  await expect(inventory.getByRole('button', { name: 'Key', exact: true })).toBeVisible({ timeout: 60_000 });
+
+  // the rod's picture is in the scene until it is dragged onto the inventory (the engine's own gesture)
+  const shown = () => play.evaluate(() => window.__au!.art().shown);
+  await expect.poll(shown, { timeout: 30_000 }).toContain('isolinear_rod');
+  await settled(play);
+  await dragToInventory(play, 'isolinear_rod');
+  await expect(inventory.getByRole('button', { name: 'Isolinear rod', exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect.poll(shown).not.toContain('isolinear_rod');
 
   expect(errors).toEqual([]);
 });

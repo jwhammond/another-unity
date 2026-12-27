@@ -12,6 +12,9 @@ export interface SceneNode {
   talks: number;
 }
 
+/** What a way through waits on: story flags, and items the team carries. */
+export interface EdgeCondition { flags: FlagTest[]; carrying: string[] }
+
 export interface SceneEdge {
   from: string;
   to: string;
@@ -20,8 +23,8 @@ export interface SceneEdge {
   /** The object whose `use` rules lead there. */
   via: string;
   kind: 'exit' | 'beam';
-  /** The flag tests guarding it; null if some rule leads there without any. */
-  condition: FlagTest[] | null;
+  /** What guards it; null if some rule leads there unguarded. */
+  condition: EdgeCondition | null;
   twoWay: boolean;
 }
 
@@ -61,12 +64,12 @@ export function sceneGraph(c: GameContent): { nodes: SceneNode[]; edges: SceneEd
   const edges = new Map<string, SceneEdge>();
   for (const o of objects) {
     if (o.screen === null) continue;
-    for (const { group, flags } of ruleGroups(o.on?.use ?? [])) {
+    for (const { group, flags, carrying } of ruleGroups(o.on?.use ?? [])) {
       for (const fx of group.do) {
         const d = destination(fx, o.screen);
         if (!d) continue;
         const key = JSON.stringify([o.id, d.kind, d.to, d.entry]);
-        const condition = flags.length > 0 ? flags : null;
+        const condition = flags.length + carrying.length > 0 ? { flags, carrying } : null;
         const known = edges.get(key);
         if (!known) edges.set(key, { from: o.screen, ...d, via: o.id, condition, twoWay: false });
         else if (condition === null) known.condition = null;

@@ -4,7 +4,8 @@
  * it leads and the line while it's locked, who it talks as, and a ship station's placeholder; read from and written to
  * its object.
  */
-import { NONE, type Condition, type Effect, type FlagFx, type FlagTest, type Line, type ObjectDef, type RuleGroup } from '@another-unity/engine';
+import { NONE, type Condition, type Effect, type FlagTest, type Line, type ObjectDef, type RuleGroup } from '@another-unity/engine';
+import { carryCheck, checkCarry, effectFx, fxEffect, type CarryTest, type EditorFx } from '../model/items';
 import { diffInto, type YamlEdit } from '../model/yamlEdit';
 
 /** A use with no item named: whatever is used on it (or nothing). */
@@ -13,9 +14,9 @@ export const ANYTHING = '$anything';
 export const STATIONS = ['tactical', 'engineering', 'astrogation', 'transporter', 'computer'] as const;
 export type Station = (typeof STATIONS)[number];
 
-export interface HotspotUse { item: string | typeof ANYTHING; speaker: string; line: Line; effects: FlagFx[] }
+export interface HotspotUse { item: string | typeof ANYTHING; speaker: string; line: Line; effects: EditorFx[] }
 
-export interface HotspotExit { to: string; entry: string; beam: boolean; onlyIf: FlagTest[]; locked: { speaker: string; line: Line } | null }
+export interface HotspotExit { to: string; entry: string; beam: boolean; onlyIf: FlagTest[]; carrying: CarryTest[]; locked: { speaker: string; line: Line } | null }
 
 export interface HotspotRules {
   name: string;
@@ -44,17 +45,23 @@ const sayOf = (fx: Effect | undefined): { speaker: string; line: Line } | null =
 const plain = (when: Condition | undefined, allowed: string[] = []): boolean =>
   only(when, ['other', ...allowed]) && (when?.other === undefined || when.other === NONE);
 
-/** `{ when: { other: $none, flags }, do: [screen | react beamTo] }`: where the exit goes, or null. */
+/** `{ when: { other: $none, flags, checks }, do: [screen | react beamTo] }`: where the exit goes, or null. */
 function exitOf(g: RuleGroup): Omit<HotspotExit, 'locked'> | null {
-  if (!plain(g.when, ['flags']) || g.do.length !== 1) return null;
+  if (!plain(g.when, ['flags', 'checks']) || g.do.length !== 1) return null;
   const fx = g.do[0];
   const onlyIf = g.when?.flags ?? [];
+  const carrying: CarryTest[] = [];
+  for (const check of g.when?.checks ?? []) {
+    const test = checkCarry(check);
+    if (!test) return null;
+    carrying.push(test);
+  }
   if ('screen' in fx && only(fx, ['screen']) && only(fx.screen, ['to', 'entrance']) && fx.screen.entrance !== undefined) {
-    return { to: fx.screen.to, entry: fx.screen.entrance, beam: false, onlyIf };
+    return { to: fx.screen.to, entry: fx.screen.entrance, beam: false, onlyIf, carrying };
   }
   if ('react' in fx && only(fx, ['react']) && only(fx.react, ['who', 'do']) && fx.react.who === 'team'
     && typeof fx.react.do === 'object' && 'beamTo' in fx.react.do && fx.react.do.beamTo.screen !== undefined) {
-    return { to: fx.react.do.beamTo.screen, entry: fx.react.do.beamTo.entrance, beam: true, onlyIf };
+    return { to: fx.react.do.beamTo.screen, entry: fx.react.do.beamTo.entrance, beam: true, onlyIf, carrying };
   }
   return null;
 }
@@ -74,15 +81,16 @@ function stationOf(g: RuleGroup): Station | null {
   return (STATIONS as readonly string[]).includes(name) ? (name as Station) : null;
 }
 
-/** `{ when: { other: item }, do: [say, ...flag effects] }`, or with no `when` for anything. */
+/** `{ when: { other: item }, do: [say, ...flag, give and take effects] }`, or with no `when` for anything. */
 function useOf(g: RuleGroup): HotspotUse | null {
   if (!only(g.when, ['other']) || (g.when?.other !== undefined && g.when.other.startsWith('$'))) return null;
   const said = sayOf(g.do[0]);
   if (!said) return null;
-  const effects: FlagFx[] = [];
+  const effects: EditorFx[] = [];
   for (const fx of g.do.slice(1)) {
-    if (!('flag' in fx) || !only(fx, ['flag'])) return null;
-    effects.push(fx.flag);
+    const read = effectFx(fx);
+    if (!read) return null;
+    effects.push(read);
   }
   return { item: g.when?.other ?? ANYTHING, ...said, effects };
 }
@@ -132,15 +140,20 @@ const ending = (g: RuleGroup): RuleGroup => ({ ...g, do: g.do.map((fx, i) => (i 
 
 const useGroup = (u: HotspotUse): RuleGroup => ending({
   ...(u.item !== ANYTHING ? { when: { other: u.item } } : {}),
-  do: [say(u.speaker, u.line), ...u.effects.map((flag): Effect => ({ flag }))],
+  do: [say(u.speaker, u.line), ...u.effects.map(fxEffect)],
 });
 
 function exitGroups(e: HotspotExit): RuleGroup[] {
   const go: Effect = e.beam
     ? { react: { who: 'team', do: { beamTo: { screen: e.to, entrance: e.entry } } } }
     : { screen: { to: e.to, entrance: e.entry } };
+  const when = {
+    other: NONE,
+    ...(e.onlyIf.length > 0 ? { flags: e.onlyIf } : {}),
+    ...(e.carrying.length > 0 ? { checks: e.carrying.map(carryCheck) } : {}),
+  };
   return [
-    ending({ when: { other: NONE, ...(e.onlyIf.length > 0 ? { flags: e.onlyIf } : {}) }, do: [go] }),
+    ending({ when, do: [go] }),
     ...(e.locked ? [ending({ when: { other: NONE }, do: [say(e.locked.speaker, e.locked.line)] })] : []),
   ];
 }

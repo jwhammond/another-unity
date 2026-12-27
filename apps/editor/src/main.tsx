@@ -3,11 +3,12 @@ import { render } from 'preact';
 import { DialogueScreen } from './dialogue/DialogueScreen';
 import { Frame } from './frame/Frame';
 import './frame/lcars.css';
+import { ItemsScreen } from './items/ItemsScreen';
 import { MapScreen } from './map/MapScreen';
 import { SceneScreen } from './scene/SceneScreen';
 import { load, useEditor, type Tab } from './store';
 
-const SECTIONS: Record<Tab, string> = { map: 'Scene map', scene: 'Scene', dialogue: 'Dialogue', stars: 'Stars', hails: 'Hails', battles: 'Battles' };
+const SECTIONS: Record<Tab, string> = { map: 'Scene map', scene: 'Scene', dialogue: 'Dialogue', items: 'Items', stars: 'Stars', hails: 'Hails', battles: 'Battles' };
 
 function App() {
   const { state } = useEditor();
@@ -18,6 +19,7 @@ function App() {
       {state.selection.tab === 'map' && <MapScreen />}
       {state.selection.tab === 'scene' && <SceneScreen />}
       {state.selection.tab === 'dialogue' && <DialogueScreen />}
+      {state.selection.tab === 'items' && <ItemsScreen />}
     </Frame>
   );
 }

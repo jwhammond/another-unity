@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { checkGame } from './checks';
+import { fxEffect } from './items';
 import { buildScene, type SceneDraft } from './scene';
 import { beam, choice, conversation, exit, game, object, screen } from './testGame';
 
@@ -165,5 +166,90 @@ describe('checkGame', () => {
       { severity: 'warning', conversation: 'talk', message: 'voice "tal_001" has no file under audio/voice/: the game shows the text alone' },
       { severity: 'warning', object: 'away.a.door', message: 'voice "oka_door" has no file under audio/voice/: the game shows the text alone' },
     ]);
+  });
+});
+
+describe('item checks', () => {
+  const icon = 'art/items/rod/icon.png';
+  const picture = 'art/items/rod/picture.png';
+  const plate = 'art/rooms/away/a/plate.webp';
+  /** away.a has a background picture, so what lies in it is drawn. */
+  const iconned = { art: { icons: { rod: icon }, rooms: { 'away.a': { plate } } } };
+  /** The rod's icon, and its layer in away.a drawn with `image`. */
+  const layered = (image: string) =>
+    ({ art: { icons: { rod: icon }, rooms: { 'away.a': { plate, masks: [{ object: 'rod', image, rect: [1, 2, 3, 4], depth: 6, card: true }] } } } });
+  const paths = { rod: 'objects/items/rod.yaml' };
+  const rod = (on: string | null, more: Parameters<typeof object>[3] = {}) => object('rod', on, [], { name: 'Old rod', ...more });
+  const usesRod = object('away.a.panel', 'away.a', [{ when: { other: 'rod' }, do: [{ say: { who: 'captain', text: 'It fits.' } }] }]);
+  const gives = fxEffect({ give: 'rod' });
+  const itemProblems = (objects: Parameters<typeof game>[0]['objects'], presentation: unknown, media: string[] = [icon, plate]) =>
+    checkGame(game({ screens: [start()], objects }), media, {}, presentation, paths).filter(p => p.object === 'rod');
+
+  const noIcon = { severity: 'warning', object: 'rod', message: 'Old rod has no icon' };
+  const unobtainable = {
+    severity: 'warning', object: 'rod',
+    message: 'Old rod is used but the team can never get it: not carried at the start, lying nowhere, given by nothing',
+  };
+  const invisible = { severity: 'error', screen: 'away.a', object: 'rod', message: 'Old rod lies in away.a with no picture: it would be invisible' };
+
+  it('has nothing to say about an item with an icon, placed with a layer', () => {
+    expect(itemProblems([rod('away.a'), usesRod], layered(icon))).toEqual([]);
+  });
+
+  it('flags an item with no icon; one naming a picture the game has not is a missing picture, said once', () => {
+    expect(itemProblems([rod(null)], {})).toEqual([noIcon]);
+    expect(itemProblems([rod(null)], iconned, [])).toEqual([]);
+    expect(messages(game({ screens: [start()], objects: [rod(null)] }), [plate], {}, iconned, paths).filter(m => /icon/.test(m)))
+      .toEqual([`error: missing picture ${icon}`]);
+  });
+
+  it('flags an item used but never obtainable', () => {
+    expect(itemProblems([rod(null), usesRod], iconned)).toEqual([unobtainable]);
+    const takes = object('away.a.slot', 'away.a', [{ do: [{ alter: { object: 'rod', active: false } }] }]);
+    expect(itemProblems([rod(null), takes], iconned)).toEqual([unobtainable]);
+    const needs = object('away.a.door', 'away.a', [{ when: { other: '$none', checks: [{ object: 'rod', status: 'inInventory' }] }, do: [] }]);
+    expect(itemProblems([rod(null), needs], iconned)).toEqual([unobtainable]);
+  });
+
+  it('does not count the item\'s own pick-up rules as giving it once it lies nowhere', () => {
+    const own = rod(null, { on: { get: [{ do: [{ alter: { object: 'rod', get: true }, stop: true }] }] } });
+    expect(itemProblems([own, usesRod], iconned)).toEqual([unobtainable]);
+  });
+
+  it('counts an item carried at the start or given by a rule as obtainable', () => {
+    expect(itemProblems([rod(null, { inventory: true }), usesRod], iconned)).toEqual([]);
+    const giver = object('away.a.crate', 'away.a', [{ do: [gives] }]);
+    expect(itemProblems([rod(null), usesRod, giver], iconned)).toEqual([]);
+    // (a hand-written give, without `active`)
+    const own = object('away.a.crate', 'away.a', [{ do: [{ alter: { object: 'rod', get: true } }] }]);
+    expect(itemProblems([rod(null), usesRod, own], iconned)).toEqual([]);
+  });
+
+  it('flags an item lying in a scene with no picture', () => {
+    expect(itemProblems([rod('away.a')], iconned)).toEqual([invisible]);
+    expect(itemProblems([rod('away.a')], layered(picture))).toEqual([invisible]);
+    expect(itemProblems([rod('away.a')], layered(picture), [icon, picture, plate])).toEqual([]);
+  });
+
+  it('warns of an item lying in a scene the game draws no pictures in', () => {
+    const greybox = { art: { icons: { rod: icon }, rooms: { 'away.a': { masks: layered(icon).art.rooms['away.a'].masks } } } };
+    const undrawn = {
+      severity: 'warning', screen: 'away.a', object: 'rod',
+      message: "Old rod lies in away.a, which has no background picture yet: the game won't draw it until it has one",
+    };
+    expect(itemProblems([rod('away.a')], greybox)).toEqual([undrawn]);
+    // (a plate the game has not is left out, as the engine leaves it)
+    expect(itemProblems([rod('away.a')], layered(icon), [icon])).toEqual([undrawn]);
+    // (an art model does as well as a plate)
+    const modelled = { art: { icons: { rod: icon }, rooms: { 'away.a': { gltf: 'art/rooms/away/a/room.glb', masks: greybox.art.rooms['away.a'].masks } } } };
+    expect(itemProblems([rod('away.a')], modelled, [icon, 'art/rooms/away/a/room.glb'])).toEqual([]);
+  });
+
+  it('warns of a give of an item lying in a scene', () => {
+    const giver = object('away.a.crate', 'away.a', [{ do: [gives] }], { name: 'Crate' });
+    expect(itemProblems([rod('away.a'), giver], layered(icon))).toEqual([{
+      severity: 'warning', screen: 'away.a', object: 'rod',
+      message: 'Crate · use gives Old rod, which lies in away.a: giving it takes it out of the scene',
+    }]);
   });
 });

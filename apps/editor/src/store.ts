@@ -11,7 +11,7 @@ import { editYaml, type YamlEdit } from './model/yamlEdit';
 /** A build that shows the game and changes nothing (VITE_EDITOR_VIEW=1). */
 export const VIEW_ONLY: boolean = import.meta.env.VITE_EDITOR_VIEW === '1';
 
-export type Tab = 'map' | 'scene' | 'dialogue' | 'stars' | 'hails' | 'battles';
+export type Tab = 'map' | 'scene' | 'dialogue' | 'items' | 'stars' | 'hails' | 'battles';
 
 export interface EditorState {
   id: string;
@@ -28,7 +28,7 @@ export interface EditorState {
   /** Path → new text, unsaved; null for a saved file to delete. */
   pending: Map<string, string | null>;
   /** `team`: the crew the Play buttons start the game with (playTeam); undefined for the start team. */
-  selection: { tab: Tab; scene?: string; object?: string; conversation?: string; choice?: string; team?: string[] };
+  selection: { tab: Tab; scene?: string; object?: string; conversation?: string; choice?: string; item?: string; team?: string[] };
 }
 
 const empty = (): EditorState => ({ id: '', files: new Map(), media: [], content: null, problems: [], serverErrors: [], pending: new Map(), selection: { tab: 'map' } });

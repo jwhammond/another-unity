@@ -5,10 +5,12 @@ import type { GameContent, ObjectDef, ScreenDef } from '@another-unity/engine';
 import type { RoomFile } from '@another-unity/lift/room';
 import type { GameFile } from '../api';
 import { idOf, locateScene, NEW_FLOOR, ontoFloor, pixel, placeEntry, writeScene, type FileChange } from '../map/mapEdits';
-import { buildScene, readScene, SceneError, type DraftHotspot, type Px, type SceneDraft } from '../model/scene';
+import { isItem } from '../model/items';
+import { buildScene, pixelsPerMetreAt, readScene, SceneError, type DraftHotspot, type Px, type SceneDraft } from '../model/scene';
 import { editYaml } from '../model/yamlEdit';
+import { itemRect, movedLayer, unplacedItemFiles } from './itemPlacement';
 
-export type Tool = 'select' | 'floor' | 'hotspot' | 'exit' | 'entry' | 'scale' | 'mask';
+export type Tool = 'select' | 'floor' | 'hotspot' | 'exit' | 'entry' | 'scale' | 'mask' | 'item';
 
 type Rect = [number, number, number, number];
 
@@ -16,6 +18,7 @@ export type SceneAction =
   | { type: 'floorPoint'; at: Px } | { type: 'floorClose' } | { type: 'maskPoint'; at: Px } | { type: 'moveVertex'; region: string; index: number; to: Px }
   | { type: 'toggleRegion'; region: string }
   | { type: 'hotspot'; rect: Rect; kind: DraftHotspot['kind'] } | { type: 'moveHotspot'; object: string; rect: Rect }
+  | { type: 'placeItem'; item: string; rect: Rect }
   | { type: 'walkTo'; object: string; at: Px } | { type: 'entry'; name: string; at: Px } | { type: 'moveEntry'; name: string; to: Px }
   | { type: 'scale'; which: 'near' | 'far'; y: number; scale: number }
   | { type: 'delete'; target: { region?: string; object?: string; entry?: string } };
@@ -23,7 +26,9 @@ export type SceneAction =
 /** An entry point's name: a letter, then a-z, 0-9 and '_' (no '.', which names its team slots). */
 const ENTRY_NAME = /^[a-z][a-z0-9_]*$/;
 /** What a new hotspot's object is called, by its kind. */
-const SLUGS: Record<DraftHotspot['kind'], string> = { look: 'hotspot', exit: 'exit', beam: 'beam', character: 'character' };
+const SLUGS: Record<Exclude<DraftHotspot['kind'], 'item'>, string> = { look: 'hotspot', exit: 'exit', beam: 'beam', character: 'character' };
+/** How far below an item's bottom edge its walk-to point is, in pixels: where someone stands to pick it up. */
+const ITEM_STEP = 12;
 
 /** `base`, or the first of base_2, base_3… that isn't taken. */
 export function unique(base: string, taken: (name: string) => boolean): string {
@@ -94,19 +99,31 @@ export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
       region(a.region).open = !region(a.region).open;
       break;
     case 'hotspot': {
+      need(a.kind !== 'item', 'an item is put in a scene with the Item tool');
       const r = rect(a.rect);
       const taken = (slug: string) => n.hotspots.some(h => h.object === `${n.id}.${slug}`);
-      const object = `${n.id}.${unique(SLUGS[a.kind], taken)}`;
+      const object = `${n.id}.${unique(SLUGS[a.kind as keyof typeof SLUGS], taken)}`;
       n.hotspots.push({ object, kind: a.kind, rect: r, ...(walkable ? { walkTo: ontoFloor(n, foot(r)) } : {}) });
       break;
     }
     case 'moveHotspot': {
       const h = hotspot(a.object);
       const before = foot(h.rect);
-      h.rect = rect(a.rect);
+      h.rect = h.kind === 'item' ? rect(rowScaled(n, h.rect, rect(a.rect))) : rect(a.rect);
       const after = foot(h.rect);
       // (the walk-to point goes with the box)
       if (h.walkTo) h.walkTo = ontoFloor(n, pixel({ x: h.walkTo.x + after.x - before.x, y: h.walkTo.y + after.y - before.y }));
+      break;
+    }
+    case 'placeItem': {
+      const r = rect(a.rect);
+      const walkTo = walkable ? ontoFloor(n, pixel({ x: foot(r).x, y: r[3] + ITEM_STEP })) : undefined;
+      const h = n.hotspots.find(x => x.object === a.item);
+      need(!h || h.kind === 'item', `${a.item} has a hotspot here that isn't an item's`);
+      // (placed again in the scene: moved there)
+      const placed: DraftHotspot = { object: a.item, kind: 'item', rect: r, ...(walkTo ? { walkTo } : {}) };
+      if (h) n.hotspots[n.hotspots.indexOf(h)] = placed;
+      else n.hotspots.push(placed);
       break;
     }
     case 'walkTo':
@@ -158,6 +175,20 @@ export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
   return n;
 }
 
+/**
+ * An item's box moved from `from` to `to`, sized for the row its bottom is on now: by the scene's scale there over its
+ * scale at the row it stood on, standing where it was dropped (its bottom middle). Unchanged on the same row, or without
+ * a scale to size it by (a click scene's item is sized by its corner).
+ */
+function rowScaled(d: SceneDraft, from: Rect, to: Rect): Rect {
+  if (from[3] === to[3]) return to;
+  const was = pixelsPerMetreAt(d, from[3]);
+  const now = pixelsPerMetreAt(d, to[3]);
+  if (was === null || now === null || !(was > 0 && now > 0 && Number.isFinite(was) && Number.isFinite(now))) return to;
+  const [x0, y0, x1, y1] = to;
+  return itemRect({ x: (x0 + x1) / 2, y: y1 }, ((y1 - y0) * now) / was, (x1 - x0) / (y1 - y0));
+}
+
 /** The scene as its files (with any unsaved changes) have it; a scene without a room yet is read from its screen alone. */
 export function draftOf(files: Map<string, GameFile>, scene: string): SceneDraft {
   const at = locateScene(files, scene);
@@ -190,18 +221,30 @@ export function nameOf(scene: string, id: string): string {
 
 /**
  * The draft's files: its screen (only the parts buildScene decides) and room; a stub object for each new hotspot;
- * a deletion (null text) for the object of each hotspot the draft no longer has; and `at` set or cleared on an
- * object whose hotspot gained or lost its walk-to point. `files` are the game's files with any unsaved changes.
+ * a deletion (null text) for the object of each hotspot the draft no longer has, but an item's, which is taken out of
+ * the scene (unplacedItemFiles); `at` set or cleared on an object whose hotspot gained or lost its walk-to point; and
+ * each placed item's picture where its hotspot is. An item's own file is otherwise placedItemFiles's to write. `files`
+ * are the game's files with any unsaved changes.
  */
 export function sceneFiles(d: SceneDraft, c: GameContent, files: Map<string, GameFile>): FileChange[] {
   const at = locateScene(files, d.id);
   const out: FileChange[] = writeScene(d, at);
-  const now = new Set(d.hotspots.map(h => h.object));
+  /** The files as the changes so far leave them. */
+  const now = () => withChanges(files, out);
+  const drawn = new Set(d.hotspots.map(h => h.object));
   for (const h of at.room?.hotspots ?? []) {
-    const file = now.has(h.object) ? undefined : objectFile(files, d.id, h.object);
-    if (file) out.push({ path: file.path, text: null });
+    const file = drawn.has(h.object) ? undefined : objectFile(files, d.id, h.object);
+    if (!file) continue;
+    if (at.room?.editor?.items?.includes(h.object) || isItem(c, h.object, file.path)) addChanges(out, unplacedItemFiles(c, now(), d.id, h.object));
+    else out.push({ path: file.path, text: null });
   }
   for (const h of d.hotspots) {
+    if (h.kind === 'item') {
+      const presentation = now().get('presentation.yaml')?.text;
+      const moved = presentation === undefined ? presentation : movedLayer(presentation, d.id, h.object, h.rect);
+      if (moved !== presentation) addChanges(out, [{ path: 'presentation.yaml', text: moved! }]);
+      continue;
+    }
     const stands = h.walkTo ? h.object : undefined;
     const file = objectFile(files, d.id, h.object);
     if (!file) {
@@ -215,4 +258,23 @@ export function sceneFiles(d: SceneDraft, c: GameContent, files: Map<string, Gam
     else if (!stands && was === h.object) out.push({ path: file.path, text: editYaml(file.text, [{ path: ['at'], delete: true }]) });
   }
   return out;
+}
+
+/** The files with the changes made (a null text deletes one). */
+export function withChanges(files: Map<string, GameFile>, changes: FileChange[]): Map<string, GameFile> {
+  const out = new Map(files);
+  for (const { path, text } of changes) {
+    if (text === null) out.delete(path);
+    else out.set(path, { path, text, hash: files.get(path)?.hash ?? '' });
+  }
+  return out;
+}
+
+/** Adds the changes to `out`, each in place of an earlier one to the same file. */
+export function addChanges(out: FileChange[], changes: FileChange[]): void {
+  for (const change of changes) {
+    const at = out.findIndex(f => f.path === change.path);
+    if (at >= 0) out[at] = change;
+    else out.push(change);
+  }
 }

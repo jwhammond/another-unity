@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import { ContentError, parseGame } from '@another-unity/engine';
 import type { RoomFile } from '@another-unity/lift/room';
 import { checkGame, type Problem } from '../src/model/checks';
+import { objectPaths } from '../src/model/items';
 import { openGame, roomProblem, viewFileProblems } from '../src/server/gameApi';
 
 function line({ severity, screen, object, conversation, message }: Problem): string {
@@ -40,7 +41,8 @@ export function check(repo: string, id: string): { lines: string[]; errors: numb
     if (f.path === 'presentation.yaml' && problems.length === 0) presentation = parseYaml(f.text) ?? {};
   }
   try {
-    lines.push(...checkGame(parseGame(yaml), media, rooms, presentation).map(line));
+    const paths = objectPaths(new Map(yaml.map(f => [f.path, f])));
+    lines.push(...checkGame(parseGame(yaml), media, rooms, presentation, paths).map(line));
   } catch (e) {
     if (!(e instanceof ContentError)) throw e;
     lines.push(...e.problems.map(p => `error: ${p}`));

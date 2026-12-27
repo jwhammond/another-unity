@@ -1,6 +1,6 @@
 # The scene editor
 
-`apps/editor` edits a new game under `games/<id>`: its scenes, hotspots and conversations. It reads and writes the game's
+`apps/editor` edits a new game under `games/<id>`: its scenes, hotspots, conversations and items. It reads and writes the game's
 YAML and room files, and draws with the engine's own code. It never opens `games/unity`, the lifted A Final Unity.
 
 ## Running it
@@ -70,6 +70,27 @@ file goes too), an entry (with its team places) or a mask (its entry in `present
 made it). Like any change it is only written when you save. The editor never deletes pictures or sounds: a mask's picture,
 or a scene's old background, stays in `art/` until you remove it yourself.
 
+## Items
+
+The **Items** tab lists the game's items with their icons. **New item** takes a name; the picked item's panel has its look
+text, its icon (**Import icon**), a scene picture if it should look different lying in a room (else the icon is used), its
+height in metres, whether the team carries it from the start, where it is and every rule that uses it (click one to go to
+it). A hotspot's use and a dialogue choice's results can give or take an item, and an exit can stay locked until the team
+is carrying one. **Delete** is refused while the item lies in a scene or a rule names it. An item's id can be changed
+only until it is first saved.
+
+On the scene screen the **Item** tool lists the items: pick one and click the picture to put it there, standing on that
+point and sized by the scene's scale. It asks before moving one that lies in another scene. In the game the crew walk up to
+it and take it, by dragging it onto the inventory in Use mode or by clicking it; the item's hotspot panel can give the
+line said as it is taken. Deleting it from the scene keeps the item, lying nowhere.
+
+A placed item is drawn only in a scene with a background picture or model: until the scene has one the game doesn't draw
+it, and the scene's checks say so. On a walkable scene an item is sized by the scene's scale at its bottom row, from its
+height on the Items tab: changing the height resizes it where it lies, and dragging it to another row with **Select**
+resizes it for that row, standing where it is dropped. On a click-only scene (or a walkable one with no scale yet) it is
+placed 48 pixels tall; pick it with **Select** and drag the handle at its top right corner to size it. The corner keeps
+the picture's shape and the item standing on the same spot, and it resizes an item on a walkable scene too.
+
 ## Story flags
 
 The map's **Story flags** table lists each flag, what sets it and what tests it. **Add flag** declares a new one in
@@ -136,5 +157,6 @@ build adds it to the site when `AU_DESIGN_GAME=<id>` is set (see [deploy.md](dep
 npx playwright test -c apps/editor/playwright.config.ts
 ```
 
-runs the editor's e2e: it builds a two-scene game with a conversation in `games/e2e-editor`, saves it, and plays it. It
+runs the editor's e2e in `games/e2e-editor`: it builds a two-scene game with a conversation, saves it and plays it; then
+it makes two items, places one and has a conversation give the other, and picks both up in the game. It
 starts its own editor and game servers on ports 5292 and 5293, makes the game as it starts and removes it at the end.

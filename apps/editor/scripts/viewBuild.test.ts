@@ -57,7 +57,14 @@ beforeAll(() => {
     writeFileSync(join(dir, 'art/rooms/away/landing/plate.png'), PNG);
     mkdirSync(join(dir, 'audio/voice'), { recursive: true });
     writeFileSync(join(dir, 'audio/voice/v00000001.opus'), Buffer.alloc(8192, 1));
-    writeFileSync(join(dir, 'presentation.yaml'), stringify({ art: { rooms: { 'away.landing': { plate: 'art/rooms/away/landing/plate.png' } } } }));
+    // (an item with an icon, for the Items tab)
+    mkdirSync(join(dir, 'objects/items'), { recursive: true });
+    writeFileSync(join(dir, 'objects/items/rod.yaml'), stringify({ id: 'rod', name: 'Isolinear rod', screen: null }));
+    mkdirSync(join(dir, 'art/items/rod'), { recursive: true });
+    writeFileSync(join(dir, 'art/items/rod/icon.png'), PNG);
+    writeFileSync(join(dir, 'presentation.yaml'), stringify({
+      art: { rooms: { 'away.landing': { plate: 'art/rooms/away/landing/plate.png' } }, icons: { rod: 'art/items/rod/icon.png' } },
+    }));
     // (a conversation with a voiced line)
     mkdirSync(join(dir, 'conversations'), { recursive: true });
     writeFileSync(join(dir, 'conversations/hello.yaml'), stringify({
@@ -114,6 +121,13 @@ describe('the view build', () => {
     // (the voice file's name, so the dialogue's Voices count it as recorded, and not its bytes)
     expect(code).toContain('audio/voice/v00000001.opus');
     expect(files.some(f => f.endsWith('.opus'))).toBe(false);
+  });
+
+  it("bundles the items and their icons, for the Items tab", () => {
+    expect(built.status, built.output).toBe(0);
+    const code = filesUnder(out).filter(f => f.endsWith('.js')).map(f => readFileSync(f, 'utf8')).join('\n');
+    expect(code).toContain('Isolinear rod');
+    expect(code).toContain('art/items/rod/icon.png');
   });
 
   it('view output contains no "/api/" string', () => {

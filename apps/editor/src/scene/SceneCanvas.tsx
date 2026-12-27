@@ -7,6 +7,7 @@ import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { HEIGHT, WIDTH } from '../map/mapEdits';
 import type { Px, SceneDraft } from '../model/scene';
+import { cornerRect } from './itemPlacement';
 import { applyScene, type SceneAction, type Tool } from './sceneEdit';
 import { KIND_COLOURS, MASK_COLOUR, type ToolOptions } from './Tools';
 
@@ -16,11 +17,15 @@ export type Picked = { region: string } | { object: string } | { entry: string }
 /** A mask cut from the picture, as the canvas outlines it: its object, its name and its rect ([x, y, w, h]). */
 export interface MaskOutline { object: string; name: string; rect: Rect }
 
+/** A picture drawn over the plate (a placed item's card layer): its object, its URL (none if it can't be loaded) and its rect ([x, y, w, h]). */
+export interface CardPicture { object: string; url: string | undefined; rect: Rect }
+
 type Rect = [number, number, number, number];
 
 type Drag =
   | { kind: 'box'; from: Px; to: Px }
   | { kind: 'hotspot'; object: string; rect: Rect; from: Px; to: Px }
+  | { kind: 'corner'; object: string; rect: Rect; to: Px }
   | { kind: 'vertex'; region: string; index: number; to: Px }
   | { kind: 'entry'; name: string; to: Px }
   | { kind: 'walkTo'; object: string; to: Px }
@@ -42,7 +47,7 @@ const SCALE = '#99ccff';
 
 const same = (a: Picked | null, b: Picked) => JSON.stringify(a) === JSON.stringify(b);
 
-export function SceneCanvas({ draft, plate, tool, options, picked, labels, entries, masks, editable, cut, onAction, onPick, onCursor, onMaskClose }: {
+export function SceneCanvas({ draft, plate, tool, options, picked, labels, entries, masks, cards = [], editable, cut, onAction, onPick, onCursor, onMaskClose, onItemAt }: {
   draft: SceneDraft;
   /** The picture's URL, or undefined for a grey field. */
   plate: string | undefined;
@@ -55,6 +60,8 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
   entries: string[];
   /** The masks already cut, from presentation.yaml. */
   masks: MaskOutline[];
+  /** The pictures drawn over the plate; one whose object has a hotspot is drawn where its box is (so it moves with it). */
+  cards?: CardPicture[];
   editable: boolean;
   /** A closed mask polygon waiting for its name, drawn until it is cut or dropped. */
   cut?: Px[];
@@ -64,6 +71,8 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
   onCursor(p: Px | null): void;
   /** Closes the mask polygon being drawn. */
   onMaskClose(): void;
+  /** A click with the Item tool. */
+  onItemAt?(p: Px): void;
 }): JSX.Element {
   const picture = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -91,6 +100,10 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
         const dy = d.to.y - d.from.y;
         if (dx === 0 && dy === 0) return undefined;
         return { type: 'moveHotspot', object: d.object, rect: [d.rect[0] + dx, d.rect[1] + dy, d.rect[2] + dx, d.rect[3] + dy] };
+      }
+      case 'corner': {
+        const rect = cornerRect(d.rect, d.to);
+        return rect.every((v, i) => v === d.rect[i]) ? undefined : { type: 'moveHotspot', object: d.object, rect };
       }
       case 'vertex': return { type: 'moveVertex', region: d.region, index: d.index, to: d.to };
       case 'entry': return { type: 'moveEntry', name: d.name, to: d.to };
@@ -145,6 +158,9 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
         if (added) onPick({ entry: added });
         break;
       }
+      case 'item':
+        onItemAt?.(p);
+        break;
       case 'scale': {
         if (!draft.scale) break;
         // (the nearer figure, by row)
@@ -289,6 +305,14 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
 
         {cut && <polygon class="scene-cut" points={cut.map(p => `${p.x},${p.y}`).join(' ')} fill="rgba(204,153,204,0.2)" stroke={MASK_COLOUR} stroke-width={1.5} stroke-dasharray="4 3" />}
 
+        {cards.map(card => {
+          const h = shown.hotspots.find(x => x.object === card.object);
+          const [x, y, w, height] = h ? [h.rect[0], h.rect[1], h.rect[2] - h.rect[0], h.rect[3] - h.rect[1]] : card.rect;
+          return card.url
+            ? <image key={card.object} class="scene-card" data-object={card.object} href={card.url} x={x} y={y} width={w} height={height} preserveAspectRatio="none" pointer-events="none" />
+            : null;
+        })}
+
         {shown.hotspots.map(h => {
           const colour = KIND_COLOURS[h.kind];
           const [x0, y0, x1, y1] = h.rect;
@@ -311,6 +335,19 @@ export function SceneCanvas({ draft, plate, tool, options, picked, labels, entri
                 }}
               />
               {label(x0, y0, `${name} · ${h.kind}`, colour)}
+              {/* (an item is sized by its top right corner, standing where it is) */}
+              {on && h.kind === 'item' && tool === 'select' && editable && (
+                <rect
+                  class="scene-handle scene-corner"
+                  x={x1 - 4}
+                  y={y0 - 4}
+                  width={8}
+                  height={8}
+                  fill="#000"
+                  stroke={colour}
+                  onPointerDown={e => press(e, { object: h.object }, { kind: 'corner', object: h.object, rect: h.rect, to: { x: x1, y: y0 } })}
+                />
+              )}
               {walkable && h.walkTo && (
                 <g class="scene-walkto">
                   <path d={`M ${(x0 + x1) / 2} ${y1} L ${h.walkTo.x} ${h.walkTo.y}`} stroke={colour} stroke-dasharray="2 3" />

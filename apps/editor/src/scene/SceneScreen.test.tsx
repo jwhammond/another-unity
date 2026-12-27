@@ -8,6 +8,7 @@ import type { RoomFile } from '@another-unity/lift/room';
 import { importMedia, loadGame } from '../api';
 import { buildScene, type SceneDraft } from '../model/scene';
 import { load, useEditor } from '../store';
+import { CarryTests } from '../ui/flagEditors';
 import { cutMask } from './mask';
 import { SceneScreen } from './SceneScreen';
 
@@ -143,6 +144,35 @@ async function drawMask() {
   };
 }
 
+/** Picks the item with the Item tool, and lets its picture's read (which starts once that is drawn) finish. */
+async function pickItem(label: string) {
+  await act(() => { button(label).click(); });
+  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+}
+
+/**
+ * Adds items to the game (Rod with an icon, lying where `rod` says, and Hypospray with no picture) and stubs reading the
+ * icon, a 20×30 picture; then opens away.landing.
+ */
+async function withItems({ rod }: { rod?: string } = {}) {
+  await act(() => {
+    editor.write('objects/items/rod.yaml', stringify({ id: 'rod', name: 'Rod', screen: null, description: { text: 'A humming rod.' } }));
+    editor.write('objects/items/hypo.yaml', stringify({ id: 'hypo', name: 'Hypospray', screen: null }));
+    editor.write('presentation.yaml', stringify({ art: { icons: { rod: 'art/items/rod/icon.png' } } }));
+    editor.addMedia('art/items/rod/icon.png');
+  });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1])]) })));
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 20, height: 30, close() {} }));
+  if (rod) {
+    // (placed there with the Item tool)
+    await act(() => { editor.select({ scene: rod }); });
+    await act(() => { button('Item').click(); });
+    await pickItem('Rod');
+    await act(() => { pointer('pointerdown', 100, 140); });
+  }
+  await act(() => { editor.select({ scene: 'away.landing', object: undefined }); });
+}
+
 describe('the scene screen', () => {
   it('with no scene selected, lists the scenes to pick from', async () => {
     expect(root.querySelector('.scene-list')).not.toBeNull();
@@ -153,11 +183,11 @@ describe('the scene screen', () => {
 
   it("shows a walkable scene's tools, and a click scene's without Floor, Entry and Scale", async () => {
     await act(() => { editor.select({ scene: 'away.landing' }); });
-    expect(tools()).toEqual(['Select', 'Floor', 'Hotspot', 'Exit', 'Entry', 'Scale', 'Mask']);
+    expect(tools()).toEqual(['Select', 'Floor', 'Hotspot', 'Exit', 'Entry', 'Scale', 'Mask', 'Item']);
     // (the team's second place is not an entry of its own)
     expect([...root.querySelectorAll('[aria-label="Entries"] li span:first-child')].map(s => s.textContent)).toEqual(['arrival']);
     await act(() => { editor.select({ scene: 'ship.bridge' }); });
-    expect(tools()).toEqual(['Select', 'Hotspot', 'Exit', 'Mask']);
+    expect(tools()).toEqual(['Select', 'Hotspot', 'Exit', 'Mask', 'Item']);
   });
 
   it('dragging with the Hotspot tool adds a hotspot and its object, and picks it', async () => {
@@ -260,6 +290,64 @@ describe('the scene screen', () => {
     expect(editor.state.selection.object).toBe('away.landing.exit');
     await change('Scene', 'ship.bridge');
     expect(parse(editor.state.pending.get('objects/away/landing/exit.yaml')!).on.use).toEqual([{ when: { other: '$none' }, do: [{ screen: { to: 'ship.bridge', entrance: 'arrival' }, stop: true }] }]);
+  });
+
+  it("a hotspot's use gives an item, and its exit waits on carrying one, with the locked line", async () => {
+    await act(() => { editor.select({ scene: 'away.landing' }); });
+    for (const [tool, x] of [['Hotspot', 100], ['Exit', 400]] as const) {
+      await act(() => { button(tool).click(); });
+      await act(() => { pointer('pointerdown', x, 150); });
+      await act(() => { pointer('pointermove', x + 60, 250); });
+      await act(() => { pointer('pointerup', x + 60, 250); });
+    }
+    await act(() => { button('Select').click(); });
+    await act(() => { editor.select({ object: 'away.landing.hotspot' }); });
+    await act(() => { button('Add a use').click(); });
+    await change('Line', 'Take this.');
+    await act(() => { button('+ give item').click(); });
+    expect(parse(editor.state.pending.get('objects/away/landing/hotspot.yaml')!).on.use[0].do[1]).toEqual({ alter: { object: 'tricorder', get: true, active: true }, stop: true });
+
+    await act(() => { editor.select({ object: 'away.landing.exit' }); });
+    await change('Scene', 'ship.bridge');
+    await act(() => { button('Add a carrying test').click(); });
+    expect([...root.querySelectorAll('[aria-label="Goes to"] .hotspot-row')].map(r => r.textContent)).toContain('carryingTricorder×');
+    // (every item is tested)
+    expect(buttons()).not.toContain('Add a carrying test');
+    await change('While locked', 'Not without it.');
+    const exit = () => parse(editor.state.pending.get('objects/away/landing/exit.yaml')!).on.use;
+    expect(exit()[0].when).toEqual({ other: '$none', checks: [{ object: 'tricorder', status: 'inInventory' }] });
+    expect(exit()[1].do[0].say.text).toBe('Not without it.');
+    expect(root.querySelector('[aria-label="Goes to"]')!.textContent).not.toContain('always');
+
+    render(null, root);
+    mode.view = true;
+    await act(() => { render(<><Probe /><SceneScreen /></>, root); });
+    await act(() => { editor.select({ scene: 'away.landing', object: undefined }); });
+    const picked = root.querySelector('.scene-hotspot[data-object="away.landing.exit"] rect')!;
+    await act(() => { picked.dispatchEvent(new PointerEvent('PointerDown', { clientX: 430, clientY: 200, button: 0, bubbles: true })); });
+    await act(() => { pointer('pointerup', 430, 200); });
+    expect(root.querySelector('[aria-label="Goes to"]')!.textContent).toContain('carrying Tricorder');
+    await act(() => { editor.select({ object: 'away.landing.hotspot' }); });
+    expect(root.querySelector('.hotspot-effects')?.textContent).toBe('then give Tricorder');
+  });
+
+  it('carrying tests stop at the 4 checks a condition may have', async () => {
+    const at = document.createElement('div');
+    await act(() => { render(<CarryTests items={['key']} objects={{}} tests={[]} checksElsewhere={4} onChange={() => {}} />, at); });
+    expect(at.textContent).toContain('at most 4 checks');
+    expect(at.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('a new carrying test is for the first item not yet tested, by name', async () => {
+    const at = document.createElement('div');
+    const objects = { key: { name: 'Key' }, rod: { name: 'Rod' } };
+    const added = vi.fn();
+    await act(() => { render(<CarryTests items={['key', 'rod']} objects={objects} tests={[{ item: 'key' }]} checksElsewhere={0} onChange={added} />, at); });
+    expect([...at.querySelectorAll('option')].map(o => o.textContent)).toEqual(['Key', 'Rod']);
+    await act(() => { [...at.querySelectorAll('button')].find(b => b.textContent === 'Add a carrying test')!.click(); });
+    expect(added).toHaveBeenCalledWith([{ item: 'key' }, { item: 'rod' }]);
+    await act(() => { render(<CarryTests items={['key', 'rod']} objects={objects} tests={[{ item: 'key' }, { item: 'rod' }]} checksElsewhere={0} onChange={added} />, at); });
+    expect([...at.querySelectorAll('button')].map(b => b.textContent)).not.toContain('Add a carrying test');
   });
 
   it('imports a picture as the scene\'s plate, naming it in presentation.yaml and warning of its size', async () => {
@@ -418,7 +506,9 @@ describe('the scene screen', () => {
     mode.view = true;
     await act(() => { render(<><Probe /><SceneScreen /></>, root); });
     await act(() => { editor.select({ scene: 'away.landing' }); });
+    // (no Item tool among them, and none of its picking list)
     expect(tools()).toEqual(['Select']);
+    expect(root.querySelector('.scene-item-tool')).toBeNull();
     expect(root.querySelectorAll('input, select, textarea')).toHaveLength(0);
     expect(root.querySelector('[aria-label="Scale"]')?.textContent).toContain('460');
     expect(buttons()).not.toContain('Delete');
@@ -478,6 +568,97 @@ describe('the scene screen', () => {
     expect([...panel.querySelectorAll('button')].map(b => b.textContent).filter(t => /Add|Delete/.test(t ?? ''))).toEqual([]);
     expect(buttons()).not.toContain('Delete');
     expect(root.textContent).not.toMatch(EDIT_HINTS);
+  });
+
+  it('the Item tool puts the picked item where it is clicked, sized by the scale, its picture over the plate', async () => {
+    await withItems();
+    await act(() => { button('Item').click(); });
+    expect([...root.querySelectorAll('[aria-label="Items to place"] button')].map(b => b.textContent)).toEqual(['Hypospray', 'Rod', 'Tricorder · carried']);
+    await pickItem('Rod');
+    expect(fetch).toHaveBeenCalledWith('/media/art/items/rod/icon.png');
+    await act(() => { pointer('pointerdown', 310, 460); });
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    // (0.15 m at full scale is 12 pixels; the picture is 20×30)
+    const presentation = parse(editor.state.pending.get('presentation.yaml')!);
+    expect(presentation.art.rooms['away.landing'].masks).toEqual([{ object: 'rod', image: 'art/items/rod/icon.png', rect: [306, 448, 8, 12], depth: 460, card: true }]);
+    expect(parse(editor.state.pending.get('objects/items/rod.yaml')!)).toMatchObject({ screen: 'away.landing', at: 'rod' });
+    expect((JSON.parse(editor.state.pending.get('rooms/away/landing.json')!) as RoomFile).hotspots.map(h => h.object)).toEqual(['rod']);
+    expect(editor.state.selection.object).toBe('rod');
+    expect(root.querySelector('.scene-card[data-object="rod"]')?.getAttribute('href')).toBe('/media/art/items/rod/icon.png');
+    // (an item's picture is no mask)
+    expect(root.querySelector('.scene-mask-outline')).toBeNull();
+  });
+
+  it('refuses an item with no picture, and asks before moving one from another scene', async () => {
+    await withItems({ rod: 'ship.bridge' });
+    // (a click scene has no scale: 48 pixels tall, as wide as the 20×30 picture's shape makes it)
+    expect(parse(editor.state.pending.get('presentation.yaml')!).art.rooms['ship.bridge'].masks[0].rect).toEqual([84, 92, 32, 48]);
+    await act(() => { button('Item').click(); });
+    await pickItem('Hypospray');
+    await act(() => { pointer('pointerdown', 310, 460); });
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Hypospray has no picture yet: import an icon first');
+    expect(editor.state.pending.has('rooms/away/landing.json')).toBe(false);
+
+    await pickItem('Rod · bridge');
+    await act(() => { pointer('pointerdown', 310, 460); });
+    expect(root.querySelector('[aria-label="Move item"]')?.textContent).toContain('Move Rod from bridge?');
+    expect(editor.state.pending.has('rooms/away/landing.json')).toBe(false);
+    await act(() => { button('Cancel').click(); });
+    expect(root.querySelector('[aria-label="Move item"]')).toBeNull();
+    expect(editor.state.pending.has('rooms/away/landing.json')).toBe(false);
+
+    await act(() => { pointer('pointerdown', 310, 460); });
+    await act(() => { button('Move').click(); });
+    expect(parse(editor.state.pending.get('objects/items/rod.yaml')!)).toMatchObject({ screen: 'away.landing' });
+    expect((JSON.parse(editor.state.pending.get('rooms/ship/bridge.json')!) as RoomFile).hotspots).toEqual([]);
+    const masks = parse(editor.state.pending.get('presentation.yaml')!).art.rooms;
+    expect(masks['ship.bridge']?.masks).toBeUndefined();
+    expect(masks['away.landing'].masks.map((m: { object: string }) => m.object)).toEqual(['rod']);
+  });
+
+  it("a picked item has a corner handle with Select that sizes it, the same shape, standing where it was", async () => {
+    await withItems({ rod: 'ship.bridge' });
+    await act(() => { editor.select({ scene: 'ship.bridge', object: 'rod' }); });
+    const corner = () => root.querySelector('.scene-hotspot[data-object="rod"] .scene-corner');
+    // (none with another tool)
+    expect(corner()).toBeNull();
+    await act(() => { button('Select').click(); });
+    // (the 32×48 box standing on (100, 140): its top right corner)
+    expect([corner()?.getAttribute('x'), corner()?.getAttribute('y')]).toEqual(['112', '88']);
+    // (happy-dom's SVG elements have no onpointerdown, so Preact listens for 'PointerDown' as named: see the masks' test)
+    await act(() => { corner()!.dispatchEvent(new PointerEvent('PointerDown', { button: 0, bubbles: true })); });
+    await act(() => { pointer('pointermove', 132, 44); });
+    // (the picture follows the drag)
+    expect(root.querySelector('.scene-card[data-object="rod"]')?.getAttribute('height')).toBe('96');
+    await act(() => { pointer('pointerup', 132, 44); });
+    expect(parse(editor.state.pending.get('presentation.yaml')!).art.rooms['ship.bridge'].masks[0]).toMatchObject({ rect: [68, 44, 64, 96], depth: 140 });
+    expect((JSON.parse(editor.state.pending.get('rooms/ship/bridge.json')!) as RoomFile).hotspots).toHaveLength(1);
+    expect(editor.state.selection.object).toBe('rod');
+    // (none in the view build)
+    render(null, root);
+    mode.view = true;
+    await act(() => { render(<><Probe /><SceneScreen /></>, root); });
+    await act(() => { editor.select({ scene: 'ship.bridge', object: 'rod' }); });
+    expect(root.querySelector('.scene-hotspot[data-object="rod"]')).not.toBeNull();
+    expect(corner()).toBeNull();
+  });
+
+  it("an item's hotspot panel: its look text read-only with a link to the Items tab, the pick-up line and When used", async () => {
+    await withItems();
+    await act(() => { button('Item').click(); });
+    await pickItem('Rod');
+    await act(() => { pointer('pointerdown', 310, 460); });
+    const panel = () => root.querySelector('.scene-side .panel')!;
+    expect(panel().textContent).toContain('A humming rod.');
+    expect(panel().querySelector('[aria-label="Look text"]')).toBeNull();
+    expect(panel().querySelector('[aria-label="Station"]')).toBeNull();
+    expect(panel().textContent).toContain('When used');
+    await change('Pick-up line', 'Got it.');
+    const rod = parse(editor.state.pending.get('objects/items/rod.yaml')!);
+    expect(rod.on.get[0].do).toEqual([{ say: { who: 'captain', text: 'Got it.' } }, { alter: { object: 'rod', get: true }, stop: true }]);
+    expect(rod.on.use[0].do[0]).toEqual({ say: { who: 'captain', text: 'Got it.' } });
+    await act(() => { button('Edit in Items').click(); });
+    expect(editor.state.selection).toMatchObject({ tab: 'items', item: 'rod' });
   });
 
   it("shows why a change can't be made", async () => {
