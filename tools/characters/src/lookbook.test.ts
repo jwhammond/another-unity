@@ -54,7 +54,7 @@ describe('a lookbook', () => {
   });
   it('shows the card\'s still: a crew member\'s front stand, an enemy\'s idle', () => {
     expect(previewJob(base())).toMatchObject({ anim: STILL_ANIM, action: 'stand', frames: 1 });
-    expect(previewJob({ ...base(), enemy: { clock: 7, weapon: 'arm' } })).toMatchObject({ anim: ENEMY_ANIM.idle, clock: 7, frames: 1 });
+    expect(previewJob({ ...base(), enemy: { clock: 7, weapon: 'arm', turns: false } })).toMatchObject({ anim: ENEMY_ANIM.idle, clock: 7, frames: 1 });
   });
   it('re-renders only when the character or the scripts change', () => {
     const s = join(dir, 'figure.py');
