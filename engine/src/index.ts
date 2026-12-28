@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export * from './content/types';
 export * from './content/projection';
+export * from './content/walking';
+export * from './content/cutscenes';
 export * from './sim/result';
 export * from './sim/geometry';
 export * from './sim/rng';
 export * from './content/parse';
+export { cutsceneFileSchema, objectDefSchema, routeSchema } from './content/schema';
 export * from './content/refs';
 export * from './content/tactics';
 export * from './sim/state';
@@ -16,7 +19,11 @@ export * from './sim/hooks';
 export * from './sim/presenter';
 export * from './sim/world';
 export * from './sim/settle';
+export * from './sim/cutscene';
+export * from './sim/cutsceneRecord';
 export * from './sim/actions';
+export * from './sim/routes';
+export { WalkFloor } from './sim/walkFloor';
 export * from './sim/conditions';
 export * from './sim/effects';
 export * from './sim/alter';

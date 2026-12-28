@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import type { ObjectDef } from '../content/types';
-import { makeWorld } from '../testing/fixture';
+import { DEEP_SCREEN, makeGame, makeWorld } from '../testing/fixture';
 import { alter } from './alter';
 import { Clock } from './clock';
-import type { HeadlessPresenter } from './presenter';
+import { HeadlessPresenter, InstantPresenter } from './presenter';
 import { react } from './react';
 import { flush, settle } from './settle';
 import { StopSignal } from './stop';
-import type { World } from './world';
+import { noFloor, type World } from './world';
 
 const panel: ObjectDef = {
   id: 'panel', name: 'Panel', screen: 'room', at: 'panel', description: { text: 'A panel.' },
@@ -47,6 +47,66 @@ describe('StopSignal and Clock.wait', () => {
     stop.onStop(() => calls++);
     expect(calls).toBe(2);
     expect(stop.stopped).toBe(true);
+  });
+});
+
+describe('the headless presenter\'s walk', () => {
+  /** How many ticks a headless walk from (0, 0) to (10, 0) takes, at `speed` if given. */
+  async function walkTicks(speed?: number): Promise<number> {
+    const clock = new Clock({ tick: 0 });
+    let done = false;
+    void new HeadlessPresenter(clock).walk('picard', { x: 0, z: 0 }, { x: 10, z: 0 }, new StopSignal(), speed).then(() => { done = true; });
+    while (!done) {
+      clock.advanceTo(clock.nextDue()!);
+      await flush();
+    }
+    return clock.now;
+  }
+
+  it('walks the headless presenter at a given speed, else at its own', async () => {
+    expect(await walkTicks(5)).toBe(120);
+    // (Plan 41's default 2 m/s)
+    expect(await walkTicks()).toBe(300);
+  });
+
+  it('walks the instant presenter there at once, unless already stopped', async () => {
+    const stop = new StopSignal();
+    const p = new InstantPresenter();
+    expect(await p.walk('picard', { x: 0, z: 0 }, { x: 10, z: 0 }, stop)).toEqual({ x: 10, z: 0 });
+    stop.stop();
+    expect(await p.walk('picard', { x: 0, z: 0 }, { x: 10, z: 0 }, stop)).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe('a cue\'s walk', () => {
+  it('walks at once, outside the action queue, and a stop reaches it', async () => {
+    const w = makeWorld([panel]);
+    expect(w.cueWalk('picard', { x: 10, z: 0 }, 5)?.goal).toEqual({ x: 10, z: 0 });
+    await flush();
+    expect(w.busy).toBe(false);
+    expect(w.isWalking('picard')).toBe(true);
+    w.clock.advanceTo(60);
+    await flush();
+    w.stopWalk('picard');
+    await flush();
+    expect(w.isWalking('picard')).toBe(false);
+    expect(w.obj('picard').pos).toEqual({ x: 5, z: 0 });
+  });
+
+  it('warns, and stays put, where the path finder finds no floor', async () => {
+    const screens = makeGame([]).screens;
+    const w = makeWorld([], { screens: { ...screens, room: { ...screens.room, ...DEEP_SCREEN, regions: { deck: false } } } });
+    const warnings: string[] = [];
+    w.bus.on(e => {
+      if (e.type === 'warning') warnings.push(e.message);
+    });
+    const from = { ...w.obj('picard').pos };
+    expect(w.cueWalk('picard', { x: 10, z: 0 })).toBeNull();
+    await flush();
+    expect(warnings).toEqual([noFloor('room')]);
+    expect(noFloor('room')).toBe('no floor to walk on in room');
+    expect(w.obj('picard').pos).toEqual(from);
+    expect(log(w)).toEqual([]);
   });
 });
 

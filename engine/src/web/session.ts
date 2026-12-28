@@ -5,6 +5,7 @@ import { ContentError, parseGame } from '../content/parse';
 import { SHIP, type CombatData, type GameContent, type ShipFx } from '../content/types';
 import type { DevPort } from '../dev/overlay';
 import { RuleTrace } from '../dev/trace';
+import { TICKS_PER_SECOND } from '../sim/clock';
 import type { SimEvent } from '../sim/events';
 import { perform } from '../sim/actions';
 import { clickRow, listRows, maxListScroll, scrollList } from '../sim/computer';
@@ -43,9 +44,9 @@ import { bindHotspotLabels, roomHotspotLabels, showHotspotLabels } from '../ui/h
 import { Input } from '../ui/input';
 import type { SavesPort } from '../ui/savesPort';
 import { SLOTS, saveName, type SaveSlots } from '../ui/saves';
-import { UiStore } from '../ui/store';
+import { UiStore, type CutsceneView } from '../ui/store';
 import { BrowserPresenter } from '../view/browserPresenter';
-import { introPiece, loopFor, musicFor, screenAudio, type GamePackage } from '../view/package';
+import { introPiece, loopFor, musicFor, sceneFilter, screenAudio, type GamePackage, type SceneFilter } from '../view/package';
 import { withArtSet } from '../view/originalArt';
 import { FixedLoop } from '../view/loop';
 import { adminArtFromPresentation, facesFromPresentation, type AdminArt, type Faces } from '../ui/faces';
@@ -194,6 +195,8 @@ export const SESSION_STEPS = ['Building the world', 'Loading rooms', 'Loading ar
 export const DIFFICULTY_NAMES = ['Ensign', 'Lieutenant', 'Captain'] as const;
 
 export const SAVE_REFUSED = 'You can only save while nothing is happening.';
+/** The admin console's SAVE while a cutscene's cue outlasts it (World.cueEffects). */
+export const CUTSCENE_SAVE_REFUSED = "You can't save while a cutscene's cue is still running.";
 
 /** Where a new game starts instead of game.yaml's start: a mission's beam-down screen, or the dev tools' ?start=. */
 export interface StartAt {
@@ -246,6 +249,19 @@ export class Session {
   world!: World;
   input!: Input;
   presenter!: BrowserPresenter;
+  /**
+   * Where the cutscene playing holds the view (its last pan cue: the left edge, scene pixels, reached over `seconds`), the stage told once
+   * per pan (Stage.holdPan); null while the view follows the leader.
+   */
+  panHold: { x: number; seconds: number } | null = null;
+  /**
+   * The opaque fade (black or white, at its full) a cutscene of `world` ended on, left over the room so a scene change after it isn't shown
+   * unfaded: `screens` is the world's screenChanges at the end. It goes once the next screen is drawn, or once the world is idle on this one
+   * (settleFadeHold). Null while none is held.
+   */
+  private fadeHold: { fade: NonNullable<CutsceneView['fade']>; world: World; screens: number } | null = null;
+  /** Each world's cutscenes by when each last started: the world's screenChanges then, so a visit to its screen (playCutscene). */
+  private cutsceneVisits = new WeakMap<World, Map<string, number>>();
   private off: (() => void) | null = null;
   /** Made on first use (the dev tools'), so a player's game doesn't format trace lines. */
   private ruleTrace: RuleTrace | null = null;
@@ -385,8 +401,9 @@ export class Session {
       artLoaders: this.loaders,
       stripBudget: parts.lowRes ? STRIP_BUDGET : DESKTOP_STRIP_BUDGET,
       artProgress: parts.progress && ((done, total) => parts.progress?.(SESSION_STEPS[2], total === 0 ? 1 : done / total)),
+      filter: screen => this.sceneFilterOf(screen),
     });
-    this.loop = new FixedLoop(() => this.tick(), dt => this.frame(dt), { speed: parts.speed });
+    this.loop = new FixedLoop(() => this.tick(), (dt, alpha) => this.frame(dt, alpha), { speed: parts.speed });
     this.applyAudio();
     // (the HUD's Hotspots button and H key change the setting through the record)
     bindHotspotLabels(this.settings.now.hotspots, hotspots => this.changeSettings({ hotspots }));
@@ -398,6 +415,17 @@ export class Session {
   }
 
   private artFor: { pkg: GamePackage; source: ArtSource } | null = null;
+
+  /** What a screen is drawn through (Plan 45): its presentation's filter, and none aboard the ship, whose screens are what is shown (F5). */
+  private sceneFilterOf(screen: string): SceneFilter {
+    return this.world.state.onShip !== null ? 'none' : sceneFilter(this.pkg.presentation, screen);
+  }
+
+  /** The store's scene filter, for the world's screen as it is now. */
+  private noteSceneFilter(): void {
+    const filter = this.sceneFilterOf(this.world.state.screen);
+    if (filter !== this.store.state.sceneFilter) this.store.set({ sceneFilter: filter });
+  }
 
   /** The original art set is loaded (Plan 36): its textures are drawn as hard pixels, and the bridge crew without the repainted plate's look. */
   private get sharp(): boolean {
@@ -875,6 +903,8 @@ export class Session {
     // (not over Tactical's F1 Combat Options: the PADD would close over a battle the screen holds paused, and closing it would give the battle back
     // its pause under the screen; the screen takes every key, and the bar is inert behind it, so this is for any other way in)
     if (this.optionsUp()) return false;
+    // (nor over a cutscene: input is locked, and Escape skips it)
+    if (this.world.cutscene !== null) return false;
     if (this.world.state.onShip?.gameOver != null) return true;
     return this.store.state.subtitle === null && this.store.state.dialog === null && !this.world.state.awayFlags.inputBlocked;
   }
@@ -954,16 +984,20 @@ export class Session {
     }
   }
 
-  /** One drawn frame: presentation time moves on, the stage draws, and errors the sim recorded are logged. */
-  frame(dt: number): void {
-    // (a battle can't be saved: the reload waits until it is over, save.cpp:156-159)
-    if (this.pendingContent && this.quiet && !this.inCombat) this.applyContent();
+  /**
+   * One drawn frame: presentation time moves on, the stage draws, and errors the sim recorded are logged. `alpha` is how far the frame
+   * is between the sim's ticks (FixedLoop's); 1, where the sim is, without one.
+   */
+  frame(dt: number, alpha = 1): void {
+    // (a battle can't be saved: the reload waits until it is over, save.cpp:156-159; nor can a cutscene's cue still running)
+    if (this.pendingContent && this.quiet && !this.inCombat && this.cuesDone) this.applyContent();
     // (whoever drives the loop may have set its speed directly)
     this.clock.speed = this.loop.speed;
     const d = this.store.state.dialog;
     const step = this.modal || (d?.kind === 'movie' && d.url !== null) ? 0 : dt;
     this.clock.update(step);
     this.transporterDirector.update(transporterRoom(this.world), step * 1000);
+    this.settleFadeHold();
     // (the HUD and save menu render from the store: tell them when what they can do changed, as when an action
     // or the last presentation wait ends without an event)
     const controls = `${this.input.canAct} ${this.idle}`;
@@ -971,7 +1005,8 @@ export class Session {
       this.controls = controls;
       this.store.bump();
     }
-    this.stage.frame(step);
+    // (while the sim doesn't tick, as tick() skips it, there is no step to draw part of)
+    this.stage.frame(step, this.modal || this.moviePlaying ? 1 : alpha);
     for (const err of this.world.errors.splice(0)) this.log('error', message(err));
     const map = this.atAstrogation() ? this.astroMap() : null;
     // (AstrogationScreen::start: each visit starts the map's spin from where it is)
@@ -1588,10 +1623,16 @@ export class Session {
 
   /**
    * Whether the game could be written down now: the same quiet a save slot needs, with no screen change half done and no movie
-   * up. A save taken in the middle of a scene would resume without the scene (the script is not part of the state).
+   * up, nor a cutscene's cue still running past its end. A save taken in the middle of a scene would resume without the scene
+   * (the script is not part of the state).
    */
   get canAutosave(): boolean {
-    return this.idle && !this.inCombat && this.world.state.pendingScreen === null && !this.openingActive;
+    return this.idle && !this.inCombat && this.world.state.pendingScreen === null && !this.openingActive && this.cuesDone;
+  }
+
+  /** No cutscene cue is still running past its end (World.cueEffects): until then World.save refuses. */
+  private get cuesDone(): boolean {
+    return this.world.cueEffects === 0;
   }
 
   /** A battle is on (TacticalScreen::inCombat): no save then (save.cpp:156-159). */
@@ -2422,6 +2463,12 @@ export class Session {
       this.battleSound?.combat(false);
       this.offTrace?.();
       this.offTrace = null;
+      // (a cutscene the old world was playing lets go of the view; the store's reset takes its caption, card and fade)
+      if (this.panHold !== null) {
+        this.panHold = null;
+        this.stage.holdPan(null);
+      }
+      this.fadeHold = null;
       // (the frame on show stays until the loaded game's screen is ready, the stage's hold at most from here, even if the build fails: B5)
       this.stage.detach(true);
       // (a station's hold under way ends: the loaded game's station starts its own as it is shown)
@@ -2483,6 +2530,7 @@ export class Session {
     world.applyQueuedShipFx();
     // (a game loaded with a battle coming reads combat.yaml now, as the scenario's setting would have)
     if (world.state.onShip !== null && world.state.ship.battleScenario !== NO_SCENARIO) prefetchCombat(world);
+    this.noteSceneFilter();
     this.store.bump();
     this.parts.progress?.(SESSION_STEPS[1]);
     await this.stage.attach(world);
@@ -2493,6 +2541,112 @@ export class Session {
 
   /** BridgeScreen::_viewscreenUp. */
   private bridgeViewscreenUp = false;
+
+  /**
+   * Dev (`?cutscene=`, the editor's Play): queues cutscene `id` as an action of the leader's, as a `use` with no target. False for an
+   * id the game lacks, or one for another screen than the team's. Played once on a visit to its screen: not again if the screen's startup
+   * action has played it (or plays it, ahead in the queue), though still true.
+   */
+  playCutscene(id: string): boolean {
+    const world = this.world;
+    const cutscenes = world.content.cutscenes ?? {};
+    const s = world.state;
+    if (!Object.hasOwn(cutscenes, id) || s.onShip !== null || s.screen !== cutscenes[id].screen) return false;
+    const visit = world.screenChanges;
+    const playedHere = () => this.cutsceneVisits.get(world)?.get(id) === visit;
+    if (playedHere()) return true;
+    const leader = world.content.start.leader;
+    // (a new command replaces whatever the leader was going to do, as World.act's does)
+    if (s.awayTeam.includes(leader) && !world.isIncapacitated(leader)) world.halt(leader);
+    void world.queueCutscene(id, { verb: 'use', target: null, who: leader, other: null, walked: false }, () => !playedHere());
+    return true;
+  }
+
+  /** The cutscene playing, and how far in it is in seconds of game time; null while none plays. */
+  cutscenePlaying(): { id: string; seconds: number } | null {
+    const run = this.world.cutscene;
+    return run ? { id: run.id, seconds: (this.world.clock.now - run.startTick) / TICKS_PER_SECOND } : null;
+  }
+
+  /** A cutscene's events: its caption, card and fade go to the store, its pans to the stage; at its end, what it left goes. */
+  private cutsceneEvent(e: SimEvent): void {
+    if (e.type === 'cutsceneStarted') {
+      const visits = this.cutsceneVisits.get(this.world) ?? new Map<string, number>();
+      this.cutsceneVisits.set(this.world, visits.set(e.id, this.world.screenChanges));
+      // (a fade the last one left held stays on, so a cutscene that starts the next scene can fade in from it)
+      this.store.set({ cutscene: { caption: null, card: null, fade: this.fadeHold?.fade ?? null } });
+    } else if (e.type === 'cutsceneShow' || e.type === 'cutsceneFade') {
+      const view = this.store.state.cutscene;
+      // (what a cutscene shows comes before its end: nothing is shown once none plays)
+      if (view === null) return;
+      if (e.type === 'cutsceneShow') {
+        this.store.set({ cutscene: { ...view, ...('caption' in e ? { caption: e.caption ?? null } : {}), ...('card' in e ? { card: e.card ?? null } : {}) } });
+        return;
+      }
+      // (to clear from the colour it had)
+      const fade = e.to === 'clear'
+        ? { colour: view.fade?.colour ?? 'black', opacity: 0, seconds: e.seconds } as const
+        : { colour: e.to, opacity: 1, seconds: e.seconds } as const;
+      this.store.set({ cutscene: { ...view, fade } });
+    } else if (e.type === 'cutscenePan') {
+      // (once per pan: each call glides again from where the view is)
+      this.panHold = { x: e.x, seconds: e.seconds };
+      this.stage.holdPan(e.x, e.seconds);
+    } else if (e.type === 'cutsceneEnded') {
+      // (an opaque fade stays on, alone, until the next screen is drawn or the world is idle: a fade that isn't goes with the rest)
+      const fade = this.store.state.cutscene?.fade ?? null;
+      if (fade !== null && fade.opacity === 1) {
+        this.fadeHold = { fade, world: this.world, screens: this.world.screenChanges };
+        this.store.set({ cutscene: { caption: null, card: null, fade } });
+      } else {
+        this.fadeHold = null;
+        this.store.set({ cutscene: null });
+      }
+      // (an effect cue's line still being said, past the end or under a skip, is cut, and its sounds stop)
+      if (this.store.state.subtitle !== null) this.skipLine();
+      this.presenter.stopCutsceneSounds();
+      this.letGoOfPan();
+    }
+  }
+
+  /**
+   * A fade held after its cutscene (fadeHold), each frame: once the screen has changed it goes when the stage has let go of the frame left and
+   * draws the next screen (at the hold's limit, art or no art), and, under a fade or the doors, once their way in has started; under a
+   * dissolve, once the dissolve is done; not while a later change holds it again. With no change, it goes once the world is idle with none pending.
+   */
+  private settleFadeHold(): void {
+    const hold = this.fadeHold;
+    if (hold === null) return;
+    const world = this.world;
+    if (hold.world !== world) {
+      this.fadeHold = null;
+      return;
+    }
+    if (world.screenChanges !== hold.screens) {
+      // (a fade's or the doors' way out draws the snapshot of the room left, taken without the fade: it stays over that until their way in,
+      // which starts black or shut; a dissolve's way in shows the room left a block at a time: it stays over that until it is done)
+      const t = this.stage.transition;
+      if (!this.stage.holding && (t === null || (t.kind !== 'dissolve' && (t.phase === 'in' || t.phase === 'done')))) this.dropFadeHold();
+    } else if (this.idle && world.state.pendingScreen === null && world.cutscene === null) this.dropFadeHold();
+  }
+
+  /** The held fade goes, unless a cutscene playing since has a fade of its own up. */
+  private dropFadeHold(): void {
+    const hold = this.fadeHold;
+    this.fadeHold = null;
+    const view = this.store.state.cutscene;
+    if (hold === null || view === null || view.fade !== hold.fade) return;
+    this.store.set({ cutscene: this.world.cutscene !== null ? { ...view, fade: null } : null });
+  }
+
+  /** A pan held lands where it was going, at once, and the view follows the leader again. */
+  private letGoOfPan(): void {
+    const hold = this.panHold;
+    if (hold === null) return;
+    this.panHold = null;
+    this.stage.holdPan(hold.x, 0);
+    this.stage.holdPan(null);
+  }
 
   private onEvent(e: SimEvent): void {
     // (a battle's frame at tactical, every frame: its cues and effects play, and nothing on screen changes, so no bump. Plan 28 R3)
@@ -2526,6 +2680,7 @@ export class Session {
       case 'triggerFired': case 'timerFired': case 'rng': case 'conditionPassed':
         return;
     }
+    if (e.type === 'cutsceneStarted' || e.type === 'cutsceneShow' || e.type === 'cutsceneFade' || e.type === 'cutscenePan' || e.type === 'cutsceneEnded') this.cutsceneEvent(e);
     if (e.type === 'bridgeViewscreen') { this.bridgeViewscreenUp = e.up; this.store.bump(); }
     else if (e.type === 'shipScreen' && (e.code & 0xff) === 0) {
       // (BridgeScreen::start: down, unless the code's parameter says up, bridge.cpp:163-165)
@@ -2535,12 +2690,14 @@ export class Session {
     else if (e.type === 'screenChanged') {
       // (a screen's own text is cleared as the team enters one: awayteam.cpp:182, 252)
       if (this.store.state.screenTexts.length > 0) this.store.set({ screenTexts: [] });
+      this.noteSceneFilter();
       this.enteredScreen();
     }
     else if (e.type === 'beamedDown') {
       // Sound::playIntroMusic, after the beam (UnityEngine::beamDown, awayteam.cpp:136-139)
       this.playIntro(e.effect).catch((err: unknown) => this.log('warn', message(err)));
     } else if (e.type === 'leftAwayMission') {
+      this.noteSceneFilter();
       // (aboard, no screen's music or ambience plays: the ship's own come with its screens)
       if (this.content.ship !== undefined) this.holdMusic();
       this.store.set({ message: e.gameOver === null ? 'The away team is back aboard the ship.' : `The game is over (${e.gameOver}).` });
@@ -2701,8 +2858,9 @@ export class Session {
     return {
       gameId: this.pkg.id,
       list: () => this.parts.saves?.list() ?? Promise.resolve([]),
-      canSave: () => this.idle && !this.inCombat,
-      refusal: () => (this.inCombat ? COMBAT_SAVE_REFUSED : null),
+      // (exportText, like a slot, is only offered when this says so)
+      canSave: () => this.idle && !this.inCombat && this.cuesDone,
+      refusal: () => (this.inCombat ? COMBAT_SAVE_REFUSED : !this.cuesDone ? CUTSCENE_SAVE_REFUSED : null),
       save: async (slot, name) => {
         portSlot(slot, false);
         await this.saveTo(slot, Date.now(), name);
@@ -2749,7 +2907,7 @@ export class Session {
   private async feedbackSave(): Promise<{ save: string | null; saveNote: string | null }> {
     let save: string | null = null;
     let saveNote: string | null = null;
-    if (this.idle && !this.inCombat) save = this.world.save();
+    if (this.idle && !this.inCombat && this.cuesDone) save = this.world.save();
     else {
       save = (await this.parts.saves?.get(AUTOSAVE_SLOT).catch(() => undefined)) ?? null;
       saveNote = save === null ? 'The game could not be saved just then, and there is no autosave.' : 'The game could not be saved just then: this is the last autosave.';

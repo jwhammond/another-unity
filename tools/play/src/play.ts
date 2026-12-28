@@ -38,6 +38,7 @@ import {
   TICKS_PER_SECOND,
   settle,
   World,
+  walkSpeedOf,
   type Clock,
   type Course,
   type CourseError,
@@ -77,7 +78,7 @@ export class Play {
   }
 
   static from(content: GameContent, seed?: number, opts: PlayOptions = {}): Play {
-    const make = opts.presenter ?? ((clock: Clock) => new HeadlessPresenter(clock));
+    const make = opts.presenter ?? ((clock: Clock) => new HeadlessPresenter(clock, walkSpeedOf(content.rules)));
     const world = new World(content, createInitialState(content, seed), w => make(w.clock), { difficulty: opts.difficulty, combat: opts.combat ?? 'real' });
     opts.beforeStart?.(world);
     world.start();
@@ -86,7 +87,7 @@ export class Play {
 
   /** A new game as the player starts it: on the ship's bridge when the game has a ship, else at its start. */
   static newGame(content: GameContent, seed?: number, opts: PlayOptions = {}): Play {
-    const make = opts.presenter ?? ((clock: Clock) => new HeadlessPresenter(clock));
+    const make = opts.presenter ?? ((clock: Clock) => new HeadlessPresenter(clock, walkSpeedOf(content.rules)));
     const world = new World(content, createInitialState(content, seed, { onShip: content.ship !== undefined }), w => make(w.clock), { difficulty: opts.difficulty, combat: opts.combat ?? 'real' });
     opts.beforeStart?.(world);
     world.start();
@@ -94,7 +95,7 @@ export class Play {
   }
 
   static fromSave(content: GameContent, text: string, opts: Pick<PlayOptions, 'difficulty' | 'combat'> = {}): Play {
-    const world = World.fromSave(content, text, w => new HeadlessPresenter(w.clock), { difficulty: opts.difficulty, combat: opts.combat ?? 'real' });
+    const world = World.fromSave(content, text, w => new HeadlessPresenter(w.clock, walkSpeedOf(content.rules)), { difficulty: opts.difficulty, combat: opts.combat ?? 'real' });
     return new Play(world, world.presenter as HeadlessPresenter);
   }
 

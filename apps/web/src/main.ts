@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '@another-unity/engine/ui/base.css';
+import '@another-unity/engine/ui/cutscene.css';
 import '@another-unity/engine/ui/ship/ship.css';
 import '@another-unity/engine/ui/admin/admin.css';
 import { ending, SaveError } from '@another-unity/engine';
@@ -55,6 +56,19 @@ function talkWhenReady(input: () => Input, object: string, tries = 100): void {
   }
   if (tries > 0) setTimeout(() => talkWhenReady(input, object, tries - 1), 100);
   else console.warn(`talkTo: ${object} could not be talked to.`);
+}
+
+/**
+ * ?cutscene: the cutscene plays, as the editor's Play does, as soon as the game takes clicks (the team may still be arriving). Gives up,
+ * saying so, after about ten seconds, or at once for one the game lacks or that plays on another screen.
+ */
+function cutsceneWhenReady(session: Session, id: string, tries = 100): void {
+  if (session.input.canAct) {
+    if (!session.playCutscene(id)) console.warn(`cutscene: there is no cutscene "${id}" on this screen.`);
+    return;
+  }
+  if (tries > 0) setTimeout(() => cutsceneWhenReady(session, id, tries - 1), 100);
+  else console.warn(`cutscene: ${id} could not be played.`);
 }
 
 async function main(): Promise<void> {
@@ -132,6 +146,8 @@ async function main(): Promise<void> {
   const shipStart = dev ? params.get('ship') : null;
   // (a dev start's conversation, the editor's Play this conversation: ?talkTo=<object>, whom the leader talks to once the game is up)
   const talkTo = dev && startAt !== null ? params.get('talkTo') : null;
+  // (a dev start's cutscene, the editor's Play on the Timeline: ?cutscene=<id>, played once the game is up)
+  const cutscene = dev && startAt !== null ? params.get('cutscene') : null;
   const shipTriggers = shipStart !== null && startAt === null ? SHIP_STARTS[gameId]?.[shipStart] : undefined;
   if (shipStart !== null && startAt === null && shipTriggers === undefined) console.warn(`There is no dev ship start called "${shipStart}".`);
   // (the difficulty setting, 0-2: R6; for this load only, never written back: Plan 32)
@@ -294,6 +310,7 @@ async function main(): Promise<void> {
     session.loop.start();
     void session.playIntro(false);
     if (talkTo) talkWhenReady(session.uiPort().input, talkTo);
+    if (cutscene) cutsceneWhenReady(session, cutscene);
   } else if (onShip) {
     session.loop.start();
   } else if (bridge) {

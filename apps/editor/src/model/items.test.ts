@@ -30,6 +30,8 @@ it('turns give, take and flag effects into the engine\'s and back', () => {
   expect(effectFx({ alter: { object: 'rod', active: false, state: 1 } })).toBeNull();
   expect(effectFx({ say: { who: 'captain', text: 'No.' } })).toBeNull();
   expect(effectFx({ flag: { set: 'met' } })).toEqual({ flag: { set: 'met' } });
+  expect(fxEffect({ cutscene: 'intro' })).toEqual({ cutscene: 'intro' });
+  expect(effectFx({ cutscene: 'intro', stop: true })).toEqual({ cutscene: 'intro' });
 });
 
 it('writes carrying as a check, and reads nothing else back as one', () => {

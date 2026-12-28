@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { triangulate, weldFloor } from './floor';
+import { selfCrossing, triangulate, weldFloor } from './floor';
 
 const px = (x: number, y: number) => ({ x, y });
 const square = [px(0, 0), px(10, 0), px(10, 10), px(0, 10)];
@@ -93,5 +93,13 @@ describe('triangulate', () => {
 
   it('reports the corners it can\'t clip from a polygon that crosses itself', () => {
     expect(triangulate([px(0, 0), px(10, 10), px(10, 0), px(0, 10)]).left).toBeGreaterThan(0);
+  });
+});
+
+describe('selfCrossing', () => {
+  it('names the first two edges that share no corner and meet', () => {
+    expect(selfCrossing([px(0, 0), px(10, 0), px(0, 10), px(10, 10)])).toEqual([1, 3]); // a bow tie
+    expect(selfCrossing(square)).toBeNull();
+    expect(selfCrossing([px(0, 0), px(10, 0), px(5, 0), px(5, 5)])).toEqual([0, 2]); // doubles back along itself
   });
 });

@@ -74,9 +74,14 @@ leaves it alone.
   a card standing behind a mask is drawn under it. A mask above the horizon is skipped, and a crew name tag hides while its card is fully
   behind the masks that are showing.
 - **Animated cards.** A card with `anims` plays strips (equal cells, one anchor and delay list each) chosen by the screen-space direction of
-  a walk and by the presenter's speech and turn events (`CardPlayer`); the single `image` is the still shown until its strips load.
+  a walk and by the presenter's speech and turn events (`CardPlayer`); the single `image` is the still shown until its strips load. A walk
+  or run animation with `stride` (the metres of ground one cycle covers) shows the frame the distance walked says, measured on the ground
+  through the scene's projection, so the feet keep pace at any speed, hurrying included; one without it is timed by its delays.
+  `game.yaml`'s `rules.walkSpeed` sets the walking pace in metres a second (2 by default); routes keep their own `speed`.
 - **`pixelHeight`.** The height of the sprite's figure in the original's pixels. The card is scaled so that figure stands at the height the
   sprite had on screen, so each character has their own height; a card without it uses the stage's actor height.
+- **Routed characters.** An object with a `route` (see [editor.md](editor.md#routes)) is an `ActorView` like the crew, following the
+  sim round its route, with its card from `art.cards.<object id>` (a capsule without one); on a close-up it is an ordinary object.
 
 #### The ship's plates
 
@@ -170,6 +175,28 @@ plain `games/unity` as before, and the demo is never sealed. Code: `apps/web/src
 - **A lost key** (site data cleared, or Safari dropping an unused site's storage): a sealed file's `403` clears the stored key and
   reloads, and the import screen is back. Saves are in their own IndexedDB and are kept. The start screen's "Game files…" asks for the
   CD again on purpose.
+
+## Wide scenes
+
+A walkable screen can be wider than the view (Plan 43): its `width`, in the original's pixels from 640 to 2048, with its
+`pixelMetric.centerX` at half of it (the editor writes both from a wide picture, [editor.md](editor.md#wide-scenes)). The view is
+always 640×480, and pans across the scene: `pan` is the scene column at the view's left edge, from 0 to `width − 640`, and a scene
+pixel is the view's plus the pan. There is no vertical pan and no zoom. A click scene is always 640 wide: the parse refuses a
+`width` over 640 without a perspective `pixelMetric`, and a `centerX` that isn't half the width (or any `centerX` at 640), and
+the stage takes a flat screen as 640 wide.
+
+The view follows the leader (`world.state.currentActor`) as they are drawn, mid-walk included: it moves only when they come
+within 160 pixels of either edge (`PAN_MARGIN`, `engine/src/view/pan.ts`), and eases there, closing the gap by 1 − e^(−4t) over t
+seconds (`PAN_RATE`). Entering a wide room starts it with the leader in view at once. The pan eases smoothly but is drawn at
+whole scene pixels, as the original scrolled: the camera, the plate and the front test all take it rounded, so the CPU's and the
+GPU's depth tests read the same texel and the plate doesn't shimmer.
+The room camera's view window moves with it (`frameCamera`), the plate shows its 640 columns of the wide picture, and picking,
+hotspot rectangles, masks, name tags and the per-pixel front test all read the scene's column, not the view's.
+`Stage.holdPan(x, seconds?)` holds the view instead (a cutscene's pan): `x` is the column at the view's left edge, clamped to
+the scene; with `seconds` it glides there over them, eased in and out (smoothstep), with 0 or fewer it lands at once, and
+without them it eases at `PAN_RATE`. A hold lasts across screen changes (a wide room entered while it is on starts at it) until
+`holdPan(null)` lets go and the view follows the leader again. `window.__au.art().pan` reports the pan as drawn, and
+`window.__au.point(id)` is where an object is on the page as the view is panned.
 
 ## Controls
 

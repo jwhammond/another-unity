@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Vector4, type Mesh, type Sprite, type Material, type Texture, type WebGLRenderer } from 'three';
+import { Vector4, type Mesh, type Sprite, type Material, type Texture } from 'three';
 import type { CardAnim } from './art';
+import { DISSOLVE_LEVELS, DISSOLVE_MASKS, DISSOLVE_STEP_MS } from './dissolveMasks';
+import { onDrawViewport } from './drawViewport';
+
+export { DISSOLVE_LEVELS, DISSOLVE_MASKS, DISSOLVE_STEP_MS, dissolveHides } from './dissolveMasks';
 
 /**
  * The transporter's effect as the original draws it (UnityEngine::beamEffect, awayteam.cpp:1082-1127; the dissolve is Graphics::blit's,
@@ -8,28 +12,10 @@ import type { CardAnim } from './art';
  * not yet (in); then animation 1 plays while they dissolve out or in over seven steps. The objects' own pictures are hidden a few pixels
  * at a time: each 4x4 block of the picture takes one of four masks at random, and the level picks the mask's column.
  */
-export const DISSOLVE_LEVELS = 7;
-/** A dissolve step: 0x3c ticks of the original's 291 a second. */
-export const DISSOLVE_STEP_MS = Math.round((0x3c * 1000) / 291);
 /** The sparkle is waited for at most this long (the original gives up at 5 s). */
 export const SPARKLE_MAX_MS = 5000;
 /** What the first phase lasts without the sparkle's art: teffect's animation 0 runs about this long. */
 export const SPARKLE_FALLBACK_MS = 1100;
-
-/** The original's masks, by row and level: a set bit hides that pixel of a 4x4 block (graphics.cpp kDissolveMasks). */
-export const DISSOLVE_MASKS: readonly (readonly number[])[] = [
-  [0xffff, 0xfbef, 0xdf6b, 0x3869, 0x8142, 0x0410, 0x0000],
-  [0xffff, 0xfd7f, 0xbf6d, 0xc169, 0x1824, 0x0280, 0x0000],
-  [0xffff, 0xfebf, 0xb6fd, 0x9683, 0x2418, 0x0140, 0x0000],
-  [0xffff, 0xf7df, 0xd6fb, 0x961c, 0x4281, 0x0820, 0x0000],
-];
-
-/** Whether a pixel is hidden: `px`, `py` in the original's picture, `row` the block's random row (0 to 3), `level` 0 (all hidden) to 6 (none). */
-export function dissolveHides(px: number, py: number, row: number, level: number): boolean {
-  if (level < 0) return false;
-  const mask = DISSOLVE_MASKS[row]![Math.min(level, DISSOLVE_LEVELS - 1)]!;
-  return (mask & (1 << ((py & 3) * 4 + (px & 3)))) !== 0;
-}
 
 export interface BeamPhase {
   /** The sparkle's animation, and how long it has been playing. */
@@ -160,7 +146,6 @@ interface DissolveUniforms {
 }
 
 const states = new WeakMap<Material, DissolveUniforms>();
-const viewportScratch = new Vector4();
 let seed = 0;
 
 /** Moves the dissolve's random blocks on: once a drawn frame. */
@@ -211,13 +196,10 @@ export function makeDissolvable(object: Mesh | Sprite): void {
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|dissolve`;
   material.needsUpdate = true;
-  const before = object.onBeforeRender;
-  object.onBeforeRender = (renderer: WebGLRenderer, ...rest: unknown[]) => {
-    const vp = renderer.getCurrentViewport(viewportScratch);
+  onDrawViewport(object, vp => {
     u.uDView.value.copy(vp);
     u.uDSeed.value = seed;
-    (before as (...a: unknown[]) => void).call(object, renderer, ...rest);
-  };
+  });
 }
 
 /** Sets how much of a dissolvable object's picture is hidden: -1 (none) or 0 to 6. */

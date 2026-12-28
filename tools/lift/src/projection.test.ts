@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { FOCAL_PX } from '@another-unity/engine';
-import { fitProjection, fitRows, MAX_BACK_DEPTH, type ScalePolygon } from './projection';
+import { fitProjection, fitRows, MAX_BACK_DEPTH, Projection, type ScalePolygon } from './projection';
 
 // scale 128 at row 250, 256 at row 399: the horizon is at row 101
 const floor = { type: 1, points: [{ x: 100, y: 250 }, { x: 540, y: 250 }, { x: 600, y: 399 }, { x: 40, y: 399 }], distances: [128, 128, 256, 256] };
@@ -75,6 +75,20 @@ describe('fitProjection', () => {
     expect(p.toWorld(330, 399)).toEqual({ x: 0.4, z: 0 });
     expect(fitProjection([floor], { topY: 0 }).behindFloor(200)).toBe(false);
   });
+
+  it('carries a scene camera into the fit and the greybox camera', () => {
+    const p = fitProjection([floor], { camera: { focalPx: 500, pitch: 20 } });
+    expect(p.fit().camera).toEqual({ focalPx: 500, pitch: 20 });
+    expect(p.camera().yfov).toBeCloseTo(2 * Math.atan(240 / p.focal()), 4);
+    expect(p.camera().position[2]).toBeCloseTo(p.focal() * p.unitsPerPixel(399), 3);
+    expect(fitProjection([floor]).fit()).not.toHaveProperty('camera');
+  });
+
+  it('keeps a wide scene\'s centre column in the fit, and leaves it out otherwise', () => {
+    const p = fitProjection([floor]);
+    expect(new Projection({ ...p.params, centerX: 512 }).fit().centerX).toBe(512);
+    expect(p.fit()).not.toHaveProperty('centerX');
+  });
 });
 
 const wide = (top: number, topScale: number, bottomScale: number): ScalePolygon => ({
@@ -91,6 +105,13 @@ describe('the depth cap (M3 Decision 7)', () => {
     expect(p.params.horizonY).toBeCloseTo(100 - FOCAL_PX / MAX_BACK_DEPTH, 3);
     expect(p.depthFactor(100)).toBeCloseTo(MAX_BACK_DEPTH, 2);
     expect(p.scaleAt(249.5)).toBeCloseTo(154.5, 2);
+  });
+
+  it('caps by the scene camera\'s focal length when there is one', () => {
+    const p = fitProjection([wide(100, 5, 304)], { camera: { focalPx: 400, pitch: 20 } });
+    expect(p.params.capped).toBe(true);
+    expect(p.params.horizonY).toBeCloseTo(100 - p.focal() / MAX_BACK_DEPTH, 3);
+    expect(p.depthFactor(100)).toBeCloseTo(MAX_BACK_DEPTH, 2);
   });
 
   it('leaves a fit within the cap, and an override, as they are', () => {

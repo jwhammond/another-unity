@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ANYONE, NONE, type GameContent, type ShipFx, type Vec2, type Verb } from '../content/types';
+import { walkSpeedOf } from '../content/walking';
 import { perform } from './actions';
 import { giveAdvice, updateAdvice } from './advice';
 import { Clock } from './clock';
+import { runCutscene, stepCutscene, type CutsceneRun } from './cutscene';
 import { EventBus } from './events';
 import { reportFailure } from './failures';
 import { distance, samePos } from './geometry';
 import { HookRegistry } from './hooks';
 import { actionSquaresNear, pixelWalk } from './pixels';
+import { stepRoutes } from './routes';
 import type { Presenter } from './presenter';
 import { updateHealth } from './phaser';
 import { Rng } from './rng';
@@ -23,6 +26,12 @@ import { StopSignal } from './stop';
 import { checkTriggers, processTimers, startScreenTimers } from './timers';
 import { ORIGINAL_ASSISTS, type CombatAssists } from './combat/assists';
 import { newCombatMemory, type CombatMemory, type WorldBattle } from './tacticalScreen';
+
+/** The warning for a cue's walk with no floor to walk on. */
+export const noFloor = (screen: string): string => `no floor to walk on in ${screen}`;
+
+/** World.save's refusal while a cutscene's effect cue still runs past its end. */
+export const CUE_SAVE_REFUSED = 'cannot save while a cutscene\'s cue is still running';
 
 export interface ActionContext {
   verb: Verb;
@@ -59,7 +68,8 @@ export class World {
   /** A subscriber that throws doesn't stop the sim: its error is recorded like a failed action's. */
   readonly bus = new EventBus(err => this.errors.push(err));
   readonly hooks = new HookRegistry();
-  readonly presenter: Presenter;
+  /** The presenter, unless withPresenter has swapped another in. */
+  private shown: Presenter;
   readonly errors: unknown[] = [];
   actionDepth = 0;
   /** Who the outermost action is by, and what it is on (the original's _actionWho and _talkTarget). Not saved. */
@@ -82,8 +92,8 @@ export class World {
   private readonly halts = new Map<string, number>();
   /** How many screen changes there have been; queued walks are dropped when it moves on. Not saved. */
   screenChanges = 0;
-  /** The walk-then-act actions queued but not yet started, so each is only queued once. */
-  private readonly pendingWalks = new Map<string, { actor: string; token: number }>();
+  /** The walk-then-act actions queued but not yet started, so each is only queued once, and what each acts on. */
+  private readonly pendingWalks = new Map<string, { actor: string; token: number; target: string | null }>();
   private walkTokens = 0;
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
@@ -118,6 +128,17 @@ export class World {
    * syncBattleClock). Null with no view (tests, walks): the clock never waits. Not saved.
    */
   battleView: (() => boolean) | null = null;
+  /** The cutscene playing (sim/cutscene.ts). Not saved: nothing saves while one plays. */
+  cutscene: CutsceneRun | null = null;
+  /**
+   * A skipped cutscene whose act, react or talkTo cue is still running: it has ended, but holds its rule until the cue is done,
+   * and a cutscene that cue starts is refused as one started while it played would be. Not saved.
+   */
+  skipHeld: CutsceneRun | null = null;
+  /** A cutscene a rule started for the screen it was changing to: it plays once the team arrives there. Not saved. */
+  arrivalCutscene: { id: string; ctx: ActionContext } | null = null;
+  /** A cutscene's effect cues still running, which may outlast it (sim/cutscene.ts startCue): no save until they're done. Not saved. */
+  cueEffects = 0;
   /** The battle being fought (TacticalScreen's _combat while _inCombat): not saved, as nothing saves during one. */
   battle: WorldBattle | null = null;
   /** What TacticalScreen keeps from one battle to the next: _lastDifficulty and the last battle (Plan 23 R8). Not saved. */
@@ -130,7 +151,26 @@ export class World {
     this.combatSource = options.combatSource;
     this.rng = new Rng(state, (site, max, value) => this.bus.emit({ type: 'rng', site, max, value }));
     this.clock = new Clock(state);
-    this.presenter = presenter(this);
+    this.shown = presenter(this);
+  }
+
+  /** What the sim asks to show things, say lines and walk people. */
+  get presenter(): Presenter {
+    return this.shown;
+  }
+
+  /**
+   * Runs `run` with `p` as the presenter, and puts the one before back when it settles (a skipped cutscene's end states run
+   * on an InstantPresenter). JavaScript has no async context: anything else that asks the presenter meanwhile gets `p` too.
+   */
+  async withPresenter<T>(p: Presenter, run: () => Promise<T>): Promise<T> {
+    const before = this.shown;
+    this.shown = p;
+    try {
+      return await run();
+    } finally {
+      this.shown = before;
+    }
   }
 
   static fromSave(content: GameContent, text: string, presenter: (w: World) => Presenter, options: WorldOptions = {}): World {
@@ -240,6 +280,13 @@ export class World {
   cancelQueuedActions(actor: string): void {
     this.halts.set(actor, this.haltCount(actor) + 1);
     for (const [key, w] of this.pendingWalks) if (w.actor === actor) this.pendingWalks.delete(key);
+  }
+
+  /** Whether an action is on `id`: the outermost one running is, or a walk-then-act queued for one is. */
+  actedOn(id: string): boolean {
+    if (this.actionDepth > 0 && this.talkTarget === id) return true;
+    for (const w of this.pendingWalks.values()) if (w.target === id) return true;
+    return false;
   }
 
   /** Whether the actor has a walk in progress. */
@@ -354,7 +401,7 @@ export class World {
     const key = `${actor}|${ctx.verb}|${ctx.target}|${ctx.who}`;
     if (this.pendingWalks.has(key)) return true;
     const token = ++this.walkTokens;
-    this.pendingWalks.set(key, { actor, token });
+    this.pendingWalks.set(key, { actor, token, target: ctx.target });
     const screenChanges = this.screenChanges;
     const halts = this.haltCount(actor);
     // (a halt or screen change may have dropped the key, and the same action queued again since)
@@ -399,21 +446,52 @@ export class World {
     return true;
   }
 
-  /** Returns whether the walk was stopped before it got there. */
-  private async walkActor(actor: string, to: Vec2): Promise<boolean> {
+  /**
+   * Where a cue's walk from where `actor` is to `to` ends: on a screen with a pixel metric, where the path finder says; else
+   * `to`. Null, warned, with no floor to walk on.
+   */
+  cueWalkGoal(actor: string, to: Vec2): Vec2 | null {
+    const planned = pixelWalk(this, this.obj(actor).pos, to);
+    if (planned === undefined) return { ...to };
+    if (planned === null) {
+      this.bus.emit({ type: 'warning', message: noFloor(this.state.screen) });
+      return null;
+    }
+    return planned.end;
+  }
+
+  /**
+   * A cutscene cue's walk, at `speed` m/s (the game's walking speed without it): planned as walkTo plans (cueWalkGoal), but
+   * walked at once, outside the action queue, and with no action squares where it ends. stopWalk reaches it. Returns where it
+   * was planned to end and the walk; null, with a warning, where there is no floor to walk on.
+   */
+  cueWalk(actor: string, to: Vec2, speed?: number): { goal: Vec2; done: Promise<void> } | null {
+    const goal = this.cueWalkGoal(actor, to);
+    if (goal === null) return null;
+    const done = this.walkOnly(actor, goal, speed ?? walkSpeedOf(this.content.rules)).then(() => {});
+    return { goal, done };
+  }
+
+  /** Walks the actor to `to` (one walk per actor, which stopWalk reaches); returns whether it was stopped before it got there. */
+  private async walkOnly(actor: string, to: Vec2, speed?: number): Promise<boolean> {
     const o = this.obj(actor);
     const walk = { stop: new StopSignal(), placed: false };
     // (one walk per actor)
     this.walks.get(actor)?.stop.stop();
     this.walks.set(actor, walk);
     try {
-      const end = await this.presenter.walk(actor, { ...o.pos }, to, walk.stop);
+      const end = await this.presenter.walk(actor, { ...o.pos }, to, walk.stop, speed);
       if (!walk.placed) o.pos = { ...end };
     } finally {
       if (this.walks.get(actor) === walk) this.walks.delete(actor);
     }
     this.bus.emit({ type: 'objectChanged', id: actor });
-    if (walk.stop.stopped) return true;
+    return walk.stop.stopped;
+  }
+
+  /** Returns whether the walk was stopped before it got there. */
+  private async walkActor(actor: string, to: Vec2): Promise<boolean> {
+    if (await this.walkOnly(actor, to)) return true;
     // (the walker arrived: ScummVM's updateWalking runs the action squares near it before the queued action, and
     // drops that action if they changed the screen)
     const screenChanges = this.screenChanges;
@@ -437,6 +515,30 @@ export class World {
     // (a screen change drops every queued walk)
     this.pendingWalks.clear();
     changeScreen(this);
+    // (a cutscene asked for on the way plays on arrival, behind the screen's startup action; arriving elsewhere drops it)
+    const arrival = this.arrivalCutscene;
+    this.arrivalCutscene = null;
+    if (arrival === null || this.state.onShip !== null || this.content.cutscenes?.[arrival.id]?.screen !== this.state.screen) return;
+    const screenChanges = this.screenChanges;
+    // (as the startup action: another screen change first drops it)
+    void this.queueCutscene(arrival.id, arrival.ctx, () => this.screenChanges === screenChanges);
+  }
+
+  /**
+   * Queues cutscene `id` as an action, played in `ctx` (runCutscene: skipped, warned, off its screen) unless `still` says no when its
+   * turn comes. Held as an action, as a rule that starts one is: a cue's own screen change waits for the end.
+   */
+  queueCutscene(id: string, ctx: ActionContext, still: () => boolean = () => true): Promise<void> {
+    return this.enqueue(async () => {
+      if (!still()) return;
+      this.actionDepth++;
+      try {
+        await runCutscene(this, id, ctx);
+      } finally {
+        this.actionDepth--;
+        if (this.actionDepth === 0) this.applyScreenChange();
+      }
+    });
   }
 
   /** The dev tools' jump: straight to a screen's entrance, as a screen change goes there. Only while nothing runs. */
@@ -459,8 +561,9 @@ export class World {
   }
 
   /**
-   * One fixed step: time passes, then, if nothing else is running, triggers and timers may fire, both
-   * in the same step and triggers first, as in the original's main loop.
+   * One fixed step: time passes and routes walk on (while others talk too), then, if nothing else is running,
+   * triggers and timers may fire, both in the same step and triggers first, as in the original's main loop.
+   * A cutscene playing takes the step instead: triggers, timers, advice and health wait for its end.
    */
   tick(): void {
     this.clock.advance();
@@ -468,6 +571,11 @@ export class World {
     if (this.state.onShip !== null) {
       // (on the ship, the ship's triggers and journey run instead, until the game is over)
       if (!this.busy && this.state.onShip.gameOver === null) shipTick(this);
+      return;
+    }
+    stepRoutes(this);
+    if (this.cutscene) {
+      stepCutscene(this);
       return;
     }
     if (this.busy) return;
@@ -502,6 +610,7 @@ export class World {
 
   save(): string {
     if (this.busy) throw new Error('cannot save while an action is running');
+    if (this.cueEffects > 0) throw new Error(CUE_SAVE_REFUSED);
     // (no save during a battle: save.cpp:156-159)
     if (this.state.ship.combat !== null) throw new Error(COMBAT_SAVE_REFUSED);
     return serializeState(this.state);

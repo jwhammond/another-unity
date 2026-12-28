@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import preact from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { gameModules } from './gamePlugin';
+import { gameFilesWatched, gameModules } from './gamePlugin';
 import { markdown } from './mdPlugin';
 import { pageMeta } from './metaPlugin';
 import { serviceWorker } from './swPlugin';
@@ -43,7 +43,7 @@ function bundleSizes(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [markdown(), preact(), pageMeta(), bundleSizes(), serviceWorker(), gameModules(loadEnv(mode, app, 'VITE_').VITE_AU_DEPLOY === '1')],
+  plugins: [markdown(), preact(), pageMeta(), bundleSizes(), serviceWorker(), gameModules(loadEnv(mode, app, 'VITE_').VITE_AU_DEPLOY === '1'), gameFilesWatched()],
   // (one copy of each, whether the engine or the app imports it)
   resolve: { dedupe: ['three', 'preact'] },
   // (the games' content and media live outside this app)

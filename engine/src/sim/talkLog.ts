@@ -4,6 +4,11 @@ import type { World } from './world';
 /** kMaxLoggedConversations (unity.h:248). */
 export const MAX_LOGGED_CONVERSATIONS = 10;
 
+/** How long a line without a voice stays up, in seconds: the browser's wait for a silent line, and a cutscene recording's for every line. */
+export function readingTime(text: string): number {
+  return Math.min(8, Math.max(1.5, 0.8 + 0.05 * text.length));
+}
+
 /** UnityEngine::beginTalk (talk.cpp:216-220): each outermost conversation starts a log entry, newest first (R7). */
 export function beginTalk(world: World): void {
   if (!world.talkDepth++) world.state.conversationLog.unshift([]);

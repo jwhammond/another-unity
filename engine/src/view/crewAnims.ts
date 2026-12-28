@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { CrewPose } from '../content/types';
+
 /**
  * The crew cards' animation numbers the engine plays by name (actors.ts), in a module of their own with no DOM or three.js, so
  * tools/characters can check its cards against them.
@@ -37,7 +39,7 @@ export const CREW_RUN = 0x172;
 export const CREW_POSE = {
   kneel: 0x130, kneeling: 0x136, rise: 0x13c, scan: 0x142, reach: 0x148, hail: 0x14e, sit: 0x154, seated: 0x15a, situp: 0x160, stagger: 0x166, point: 0x16c,
   pickup: 0x180, treat: 0x186, block: 0x1e8,
-} as const;
+} as const satisfies Record<CrewPose, number>;
 
 /**
  * The phaser rifle: fired toward each clock (+ the clock), lowered to the ready (+ the clock), standing at the ready (+ the stand's

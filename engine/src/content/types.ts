@@ -74,6 +74,8 @@ export interface AlterFx {
   voice?: string;
   /** Seconds between timer actions; 0 stops them. */
   timer?: number;
+  /** Its route: false stops it, true lets it go on. */
+  route?: boolean;
   anim?: AnimFx;
   /** A new talk string. At most one of talk, sayNow and converseNow. */
   talk?: string;
@@ -140,6 +142,10 @@ export interface BeamFx {
   world?: number;
 }
 
+/** How the view goes from one screen to the next (Plan 45): absent is a cut. */
+export const TRANSITIONS = ['cut', 'fade', 'dissolve', 'doors'] as const;
+export type TransitionKind = (typeof TRANSITIONS)[number];
+
 /** ScreenBlock's screen change; the change itself waits until the outermost action is done. */
 export interface ScreenFx {
   /** A screen, or $ship. */
@@ -154,6 +160,8 @@ export interface ScreenFx {
   stay?: true;
   /** With $ship: the game is over, for this reason. */
   gameOver?: number;
+  /** This engine's own: how the view changes screen (absent: a cut). Not with $ship. */
+  transition?: TransitionKind;
 }
 
 /** ScreenBlock's advice: now, or for a screen's next visit. */
@@ -210,11 +218,75 @@ export type Effect =
   | ({ missing: MissingFx } & Stop)
   | ({ ship: ShipFx } & Stop)
   | ({ flag: FlagFx } & Stop)
+  | ({ cutscene: string } & Stop)
   | ({ choose: { question: string; options: [ChoiceOption, ChoiceOption] } } & Stop);
 
 export interface RuleGroup {
   when?: Condition;
   do: Effect[];
+}
+
+export const CUE_STYLES = ['plain', 'serial'] as const;
+export type CueStyle = (typeof CUE_STYLES)[number];
+export const CUE_WEAPONS = ['phaser', 'rifle', 'grenade'] as const;
+export type CueWeapon = (typeof CUE_WEAPONS)[number];
+export const FADE_TO = ['black', 'white', 'clear'] as const;
+export type FadeTo = (typeof FADE_TO)[number];
+
+/** A marker on the cutscene's screen, or scene pixels. */
+export type CuePoint = string | { x: number; y: number };
+
+export interface WalkCue { who: string; to: CuePoint; speed?: number }
+/** `play` is a sprite animation number or a crew action. */
+export interface AnimCue { who: string; play: number | CrewAction }
+export interface FireCue { who: string; at: string; weapon?: CueWeapon }
+/** Exactly one of `in` and `out`; `at` (a marker) only with `in`. */
+export interface BeamCue { who: string; in?: true; out?: true; at?: string }
+export interface CaptionCue { text: string; style?: CueStyle; seconds?: number }
+export interface CardCue { lines: string[]; style?: CueStyle; seconds?: number }
+export interface PanCue { x: number; seconds?: number }
+export interface FadeCue { to: FadeTo; seconds: number }
+
+/** What only a cutscene's cue can do. */
+export type CueFx =
+  | { walk: WalkCue }
+  | { anim: AnimCue }
+  | { fire: FireCue }
+  | { beam: BeamCue }
+  | { caption: CaptionCue }
+  | { card: CardCue }
+  | { pan: PanCue }
+  | { fade: FadeCue };
+
+/** A rule effect (not wait, choose, cutscene or a film) or a cue's own. */
+export type CueDo = Effect | CueFx;
+
+/** `t` is seconds from the cutscene's start. */
+export interface Cue { t: number; do: CueDo }
+
+/** cutscenes/<id>.yaml: a timeline on one screen, `length` seconds long. */
+export interface CutsceneDef { id: string; screen: string; length: number; cues: Cue[] }
+
+/** A stop on a route, in screen pixels. */
+export interface RoutePoint {
+  x: number;
+  y: number;
+  /** Seconds it waits here. */
+  wait?: number;
+  /** Played while it waits: a crew action or pose, from the stand it faces, or a card animation by its index. */
+  anim?: CrewAction | CrewPose | number;
+  /** The clock (0-11) it turns to. */
+  face?: number;
+}
+
+/** The way a background character walks. */
+export interface RouteDef {
+  points: RoutePoint[];
+  loop: boolean;
+  /** Metres a second. */
+  speed?: number;
+  /** The point it starts at (an index into `points`); 0 when absent. */
+  start?: number;
 }
 
 export interface ObjectDef {
@@ -252,11 +324,21 @@ export interface ObjectDef {
    * screen's list and so the order the squares run in.
    */
   actionSquare?: number;
+  /** The way it walks on its own; a crew member has none. */
+  route?: RouteDef;
   /** Each crew member's own description; `description` is for anyone without one. */
   descriptions?: Record<string, Line>;
   /** Phaser data (phaser.map and p_XXYYZZ.bst): health, and what shots do. */
   phaser?: PhaserDef;
   on?: Partial<Record<RuleVerb, RuleGroup[]>>;
+}
+
+/** The pitched pinhole camera a scene's picture was taken with (its principal point on row 240). */
+export interface SceneCamera {
+  /** In the 640×480 picture's pixels. */
+  focalPx: number;
+  /** Degrees down from level. */
+  pitch: number;
 }
 
 /** The projection the lifter fitted to a screen's floor: how it maps to the original's pixels. */
@@ -270,6 +352,10 @@ export interface PixelFit {
   /** The floor's back edge: rows above it are placed on it. */
   topY: number;
   metersPerPixel: number;
+  /** Absent: a level camera of focal length FOCAL_PX. */
+  camera?: SceneCamera;
+  /** The column the camera looks down: half a wide screen's width. Absent: CENTER_X, the middle of 640. */
+  centerX?: number;
 }
 
 /** One of a screen's polygons, in the original's pixels (loadScreenPolys); it is walked on while its region is open. */
@@ -292,6 +378,8 @@ export interface PixelMetric extends PixelFit {
 
 export interface ScreenDef {
   id: string;
+  /** The scene's width in the original's pixels, 640..MAX_SCENE_WIDTH. Absent: 640, the view's own. */
+  width?: number;
   markers: Record<string, Vec2>;
   pixelMetric?: PixelMetric;
   regions?: Record<string, boolean>;
@@ -346,6 +434,8 @@ export interface GameContent {
   advice: Record<string, AdviceDef>;
   /** flags.yaml's story flags; empty for a game without it. */
   flags: Record<string, FlagDef>;
+  /** cutscenes/; unset for a game without any. */
+  cutscenes?: Record<string, CutsceneDef>;
   /** The starship's content (universe.yaml, ship.yaml, computer.yaml); unset for a game without a ship. */
   ship?: ShipContent;
 }
@@ -528,6 +618,8 @@ export interface GameRules {
   talkDistance?: number;
   /** How far arriving crew step in from an entrance that asks for it (at full scale, on a screen with a pixel metric). */
   stepIn?: number;
+  /** Metres a second characters walk at (walkSpeedOf: 2 without it); routes keep their own speed. */
+  walkSpeed?: number;
   /** The crew member whose medkit works better (Dr. Crusher). */
   doctor?: string;
   items: ItemRoles;
@@ -545,6 +637,11 @@ export type ShipFx =
 /** What a scene can ask a crew member's card to do, from whichever way it faces (view/crewAnims.ts CREW_POSE); `stand` gets up from kneeling or sitting. */
 export type CrewAction = 'kneel' | 'sit' | 'stand' | 'scan' | 'reach' | 'hail' | 'stagger' | 'point' | 'pickup' | 'treat' | 'block';
 export const CREW_ACTIONS: readonly CrewAction[] = ['kneel', 'sit', 'stand', 'scan', 'reach', 'hail', 'stagger', 'point', 'pickup', 'treat', 'block'];
+/** The crew cards' poses by name (view/crewAnims.ts CREW_POSE, which numbers them). */
+export const CREW_POSE_NAMES = [
+  'kneel', 'kneeling', 'rise', 'scan', 'reach', 'hail', 'sit', 'seated', 'situp', 'stagger', 'point', 'pickup', 'treat', 'block',
+] as const;
+export type CrewPose = (typeof CREW_POSE_NAMES)[number];
 export type AnimFx = { play: number; wait?: true } | { stop: true } | { sprite: number } | { crew: CrewAction; wait?: true };
 
 /** One tricorder reading's computer entry (computer.db), as the viewer pages through them. */

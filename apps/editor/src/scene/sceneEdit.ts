@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The scene screen's changes: each tool's action on the draft, and the files a draft is saved as. */
 import { parse, stringify } from 'yaml';
-import type { GameContent, ObjectDef, ScreenDef } from '@another-unity/engine';
-import type { RoomFile } from '@another-unity/lift/room';
+import { MAX_SCALE, type GameContent, type ObjectDef, type SceneCamera, type ScreenDef } from '@another-unity/engine';
+import type { DepthNotes, RoomFile } from '@another-unity/lift/room';
 import type { GameFile } from '../api';
-import { idOf, locateScene, NEW_FLOOR, ontoFloor, pixel, placeEntry, writeScene, type FileChange } from '../map/mapEdits';
+import { idOf, locateScene, NEW_FLOOR, ontoFloor, pixel as pixelIn, placeEntry, WIDTH, writeScene, type FileChange } from '../map/mapEdits';
 import { isItem } from '../model/items';
-import { buildScene, pixelsPerMetreAt, readScene, SceneError, type DraftHotspot, type Px, type SceneDraft } from '../model/scene';
+import { buildScene, checkWidth, pixelsPerMetreAt, readScene, SceneError, type DraftHotspot, type Px, type SceneDraft } from '../model/scene';
 import { editYaml } from '../model/yamlEdit';
 import { itemRect, movedLayer, unplacedItemFiles } from './itemPlacement';
+import type { RoomImportAction } from './roomImport';
 
-export type Tool = 'select' | 'floor' | 'hotspot' | 'exit' | 'entry' | 'scale' | 'mask' | 'item';
+export type Tool = 'select' | 'floor' | 'hotspot' | 'exit' | 'entry' | 'scale' | 'mask' | 'item' | 'route';
 
 type Rect = [number, number, number, number];
 
@@ -21,6 +22,11 @@ export type SceneAction =
   | { type: 'placeItem'; item: string; rect: Rect }
   | { type: 'walkTo'; object: string; at: Px } | { type: 'entry'; name: string; at: Px } | { type: 'moveEntry'; name: string; to: Px }
   | { type: 'scale'; which: 'near' | 'far'; y: number; scale: number }
+  | { type: 'camera'; camera: SceneCamera | null }
+  | { type: 'depth'; depth: DepthNotes | null }
+  /** A walkable scene's width in pixels, 640 to MAX_SCENE_WIDTH; refused while something lies past a narrower one. */
+  | { type: 'width'; width: number }
+  | RoomImportAction | { type: 'setFloor'; polygons: Px[][] }
   | { type: 'delete'; target: { region?: string; object?: string; entry?: string } };
 
 /** An entry point's name: a letter, then a-z, 0-9 and '_' (no '.', which names its team slots). */
@@ -38,6 +44,9 @@ export function unique(base: string, taken: (name: string) => boolean): string {
   return `${base}_${n}`;
 }
 
+/** A box's foot (x0, y0, x1, y1): the middle of its bottom edge, in whole pixels, where a walk-to point starts. */
+export const foot = (r: Rect): Px => ({ x: Math.round((r[0] + r[2]) / 2), y: r[3] });
+
 /** A team slot of the entry: `<entry>.<digit>`. */
 const slotOf = (entry: string, marker: string) => marker.startsWith(`${entry}.`) && /^\d+$/.test(marker.slice(entry.length + 1));
 
@@ -48,6 +57,8 @@ const slotOf = (entry: string, marker: string) => marker.startsWith(`${entry}.`)
 export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
   const n = structuredClone(d);
   const walkable = d.kind === 'walkable';
+  /** A whole pixel within the scene, as wide as it is. */
+  const pixel = (p: Px): Px => pixelIn(p, n.width ?? WIDTH);
   const need = (ok: unknown, why: string): void => {
     if (!ok) throw new SceneError(why);
   };
@@ -67,7 +78,29 @@ export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
     need(out[2] > out[0] && out[3] > out[1], 'a hotspot box needs a width and a height');
     return out;
   };
-  const foot = (r: Rect): Px => ({ x: Math.round((r[0] + r[2]) / 2), y: r[3] });
+  const figure = (y: number, scale: number) => {
+    need(Number.isInteger(scale) && scale >= 1 && scale <= MAX_SCALE, `a figure's scale is a whole number from 1 to ${MAX_SCALE} (twice full size): not ${scale}`);
+    return { y: pixel({ x: 0, y }).y, scale };
+  };
+  /** Sets a walkable scene's width; refused while something lies past a narrower one. */
+  const setWidth = (width: number) => {
+    need(walkable, 'a click scene is 640 wide');
+    checkWidth(width);
+    const refused = pastWidth(n, width);
+    if (refused) throw new SceneError(refused);
+    if (width > WIDTH) n.width = width;
+    else delete n.width;
+  };
+  const setCamera = (camera: SceneCamera | null) => {
+    if (!camera) {
+      delete n.camera;
+      return;
+    }
+    const { focalPx, pitch } = camera;
+    need(Number.isFinite(focalPx) && focalPx > 0, `a camera's focal length is a number of pixels above 0: not ${focalPx}`);
+    need(Math.abs(pitch) < 90, `a camera's pitch is in degrees down, between -90 and 90: not ${pitch}`);
+    n.camera = { focalPx, pitch };
+  };
 
   switch (a.type) {
     case 'floorPoint':
@@ -148,11 +181,51 @@ export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
     }
     case 'scale': {
       need(walkable, 'a click scene has no scale figures');
-      need(Number.isInteger(a.scale) && a.scale >= 1 && a.scale <= 256, `a figure's scale is a whole number from 1 to 256 (full size): not ${a.scale}`);
+      const f = figure(a.y, a.scale);
       n.scale ??= structuredClone(NEW_FLOOR.scale!);
-      n.scale[a.which] = { y: pixel({ x: 0, y: a.y }).y, scale: a.scale };
+      n.scale[a.which] = f;
       break;
     }
+    case 'camera':
+      need(walkable, 'a click scene has no camera');
+      setCamera(a.camera);
+      break;
+    case 'roomImport':
+      // (a click scene takes only the doors' exits)
+      need(walkable || !a.camera, 'a click scene has no camera');
+      need(walkable || !a.scale, 'a click scene has no scale figures');
+      // (the width first, where it changes: the exits' boxes are kept within it, and a width that can't be taken stops the
+      // whole import)
+      if (a.width !== undefined && a.width !== (n.width ?? WIDTH)) setWidth(a.width);
+      if (walkable) {
+        setCamera(a.camera);
+        n.scale = a.scale && { near: figure(a.scale.near.y, a.scale.near.scale), far: figure(a.scale.far.y, a.scale.far.scale) };
+      }
+      for (const exit of a.exits) {
+        // (one already in the scene, perhaps moved or given rules since, stays as it is)
+        if (n.hotspots.some(h => h.object === exit.object)) continue;
+        const r = rect(exit.rect);
+        n.hotspots.push({ object: exit.object, kind: 'exit', rect: r, ...(walkable ? { walkTo: ontoFloor(n, foot(r)) } : {}) });
+      }
+      break;
+    case 'setFloor': {
+      need(walkable, 'a click scene has no floor');
+      const taken: string[] = [];
+      n.floor = a.polygons.map(points => {
+        const region = unique('floor', name => taken.includes(name));
+        taken.push(region);
+        return { region, open: true, points: points.map(p => pixel(p)) };
+      });
+      break;
+    }
+    case 'width':
+      setWidth(a.width);
+      break;
+    case 'depth':
+      // (the import's notes, or none once the depth map is taken away)
+      if (a.depth) n.depth = structuredClone(a.depth);
+      else delete n.depth;
+      break;
     case 'delete': {
       const { region: r, object, entry } = a.target;
       if (r !== undefined) {
@@ -173,6 +246,24 @@ export function applyScene(d: SceneDraft, a: SceneAction): SceneDraft {
   // (throws for whatever the engine's files can't hold)
   buildScene(n);
   return n;
+}
+
+/**
+ * Why the draft can't be narrowed to `width`, or undefined: the first thing in it that lies past x `width` (an entry, a
+ * hotspot by its box or its walk-to point, a floor polygon by any corner, the polygon being drawn by any corner). Entries
+ * come first: one is placed on the floor, which then reaches out as far.
+ */
+function pastWidth(d: SceneDraft, width: number): string | undefined {
+  const past = (what: string) => `${what} lies past x ${width}: move it first`;
+  const entry = Object.entries(d.entries).find(([, p]) => p.x > width);
+  if (entry) return past(`entry ${entry[0]}`);
+  const hotspot = d.hotspots.find(h => Math.max(h.rect[0], h.rect[2]) > width || (h.walkTo?.x ?? 0) > width);
+  if (hotspot) return past(hotspot.object);
+  const floor = d.floor.find(f => f.points.some(p => p.x > width));
+  if (floor) return past(`floor polygon ${floor.region}`);
+  // (it has no corners to move until it is closed)
+  if (d.drawing?.some(p => p.x > width)) return `the polygon being drawn lies past x ${width}: finish or drop it first`;
+  return undefined;
 }
 
 /**

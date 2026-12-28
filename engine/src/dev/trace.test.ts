@@ -48,6 +48,8 @@ describe('RuleTrace', () => {
     expect(describeEvent({ type: 'warning', message: 'odd' })).toEqual({ kind: 'warning', text: 'warning: odd' });
     expect(describeEvent({ type: 'screenChanged', screen: 'lab' })).toEqual({ kind: 'screen', text: 'screen lab' });
     expect(describeEvent({ type: 'objectChanged', id: 'panel' })).toBeNull();
+    expect(describeEvent({ type: 'cutsceneStarted', id: 'intro' })).toEqual({ kind: 'event', text: 'cutscene intro starts' });
+    expect(describeEvent({ type: 'cutsceneEnded', id: 'intro', skipped: true })).toEqual({ kind: 'event', text: 'cutscene intro skipped' });
     expect(flagNames(0x2 | 0x8000)).toBe('FAILOTHER DIDSOMETHING');
     expect(flagNames(0)).toBe('0');
   });

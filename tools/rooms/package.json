@@ -1,0 +1,20 @@
+{
+  "name": "@another-unity/rooms",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    "./bundle": "./src/bundle.ts",
+    "./bundleFs": "./src/bundleFs.ts"
+  },
+  "dependencies": {
+    "@another-unity/characters": "*",
+    "@another-unity/engine": "*",
+    "@another-unity/lift": "*",
+    "pngjs": "7.0.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/pngjs": "6.0.5"
+  }
+}

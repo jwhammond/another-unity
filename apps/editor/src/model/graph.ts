@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The scene map's model: the game's scenes and the ways between them. */
-import { CURRENT, SHIP, type Effect, type FlagTest, type GameContent } from '@another-unity/engine';
+import { cueEffect, CURRENT, SHIP, type Effect, type FlagTest, type GameContent } from '@another-unity/engine';
 import { ruleGroups } from './rules';
 
 export interface SceneNode {
   id: string;
   world: string;
   kind: 'walkable' | 'click';
+  /** In the engine's pixels: 640, or more for a scene the view pans across. */
+  width: number;
   /** Objects on the scene, and those of them that can be talked to. */
   hotspots: number;
   talks: number;
@@ -20,7 +22,7 @@ export interface SceneEdge {
   to: string;
   /** The entry point on `to`. */
   entry: string;
-  /** The object whose `use` rules lead there. */
+  /** The object whose `use` rules lead there, themselves or by a cutscene they play. */
   via: string;
   kind: 'exit' | 'beam';
   /** What guards it; null if some rule leads there unguarded. */
@@ -56,6 +58,7 @@ export function sceneGraph(c: GameContent): { nodes: SceneNode[]; edges: SceneEd
       id: s.id,
       world: s.world ?? c.id,
       kind: s.startup?.closeup ? 'click' : 'walkable',
+      width: s.width ?? 640,
       hotspots: here.length,
       talks: here.filter(o => o.talk).length,
     };
@@ -65,14 +68,19 @@ export function sceneGraph(c: GameContent): { nodes: SceneNode[]; edges: SceneEd
   for (const o of objects) {
     if (o.screen === null) continue;
     for (const { group, flags, carrying } of ruleGroups(o.on?.use ?? [])) {
-      for (const fx of group.do) {
-        const d = destination(fx, o.screen);
-        if (!d) continue;
-        const key = JSON.stringify([o.id, d.kind, d.to, d.entry]);
-        const condition = flags.length + carrying.length > 0 ? { flags, carrying } : null;
-        const known = edges.get(key);
-        if (!known) edges.set(key, { from: o.screen, ...d, via: o.id, condition, twoWay: false });
-        else if (condition === null) known.condition = null;
+      for (const effect of group.do) {
+        // (a cutscene's cues take the team on from its own screen)
+        const def = 'cutscene' in effect ? c.cutscenes?.[effect.cutscene] : undefined;
+        const from = def?.screen ?? o.screen;
+        for (const fx of def ? def.cues.flatMap(cue => cueEffect(cue.do) ?? []) : [effect]) {
+          const d = destination(fx, from);
+          if (!d) continue;
+          const key = JSON.stringify([o.id, from, d.kind, d.to, d.entry]);
+          const condition = flags.length + carrying.length > 0 ? { flags, carrying } : null;
+          const known = edges.get(key);
+          if (!known) edges.set(key, { from, ...d, via: o.id, condition, twoWay: false });
+          else if (condition === null) known.condition = null;
+        }
       }
     }
   }

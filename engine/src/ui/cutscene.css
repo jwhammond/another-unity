@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* What a cutscene shows (cutscene.tsx): the fade, the card and the caption, laid over the frame they are in (the nearest positioned box).
+   No global rules, so the editor's Timeline imports this file alone. None of it takes the pointer. In the game they are the HUD's first
+   children. The layers, from the bottom: the room; the fade (no z-index: under everything else the HUD draws); the HUD's bar or away
+   panel; the card and the caption (1: a card is full frame, the panel under it too); the lines, windows, log and notices said or opened
+   over a card or a caption (2, only while one is up, so a game without cutscenes stacks as before); the CRT filter (42). */
+.au-fade, .au-card, .au-caption { position: absolute; pointer-events: none; box-sizing: border-box; }
+.au-fade { inset: 0; }
+.au-card, .au-caption { z-index: 1; }
+.au-card ~ .au-subtitle, .au-card ~ .au-dialog:not(.au-movie), .au-card ~ .au-panel, .au-card ~ .au-message,
+.au-caption ~ .au-subtitle, .au-caption ~ .au-dialog:not(.au-movie), .au-caption ~ .au-panel, .au-caption ~ .au-message { z-index: 2; }
+/* a card: the whole frame black, its lines centred */
+.au-card { inset: 0; display: flex; align-items: center; justify-content: center; background: #000; color: #fff; text-align: center; padding: 0 8%; }
+.au-card-lines { display: flex; flex-direction: column; gap: 0.5em; font-size: calc(var(--au-u, 16px) * 1.6); line-height: 1.3; }
+/* a caption: at the foot of the room, centred, clear of the away panel (80 of the original's 480 lines) */
+.au-caption { left: 50%; bottom: 20%; transform: translateX(-50%); width: max-content; max-width: 80%; color: #fff; text-align: center; font-size: calc(var(--au-u, 16px) * 1.1); line-height: 1.35; }
+/* plain: a sans in white; the caption on a dark box */
+.au-caption[data-style='plain'], .au-card[data-style='plain'] { font-family: var(--au-pixel, 'Helvetica Neue', Arial, system-ui, sans-serif); }
+.au-caption[data-style='plain'] { padding: 0.3em 0.8em; background: rgba(0, 0, 0, 0.72); border-radius: 2px; }
+/* serial: white serif capitals between a double white rule, on black */
+.au-caption[data-style='serial'], .au-card[data-style='serial'] .au-card-lines { font-family: Georgia, 'Times New Roman', Times, serif; text-transform: uppercase; letter-spacing: 0.14em; }
+.au-caption[data-style='serial'] { padding: 0.35em 1.2em; background: #000; border-top: 3px double #fff; border-bottom: 3px double #fff; }
+.au-card[data-style='serial'] .au-card-lines { padding: 0.6em 1.4em; border-top: 4px double #fff; border-bottom: 4px double #fff; }

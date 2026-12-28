@@ -4,6 +4,7 @@
  * isSegmentWalkable, findPath), data.cpp's ear clipping, and the walk itself (updateWalking, unity.cpp:1024-1077).
  * The sim uses it on a screen with a pixel metric, so a walk ends exactly where the original's does.
  */
+import { MAX_SCALE } from '../content/projection';
 
 export interface Px {
   x: number;
@@ -139,7 +140,7 @@ export class WalkFloor {
     return this.triangleAt(p.x, p.y) !== undefined;
   }
 
-  /** Screen::scaleAt: the corners' scales interpolated at the nearest point on the floor, rounded, 1-256. */
+  /** Screen::scaleAt: the corners' scales interpolated at the nearest point on the floor, rounded, 1-512 (MAX_SCALE). */
   scaleAt(pos: Px): number {
     const near = this.nearestTriangle(pos.x, pos.y);
     if (!near) return 256;
@@ -158,7 +159,7 @@ export class WalkFloor {
       scale += w[i] * tri.scales[i];
     }
     if (total > 0) scale /= total;
-    return Math.min(256, Math.max(1, Math.trunc(scale + 0.5)));
+    return Math.min(MAX_SCALE, Math.max(1, Math.trunc(scale + 0.5)));
   }
 
   /** Screen::nearestWalkable: the point itself, or the nearest point on the floor, nudged in until it is walkable. */

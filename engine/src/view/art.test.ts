@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { LinearFilter, NearestFilter, Object3D, Texture } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { DataTexture, LinearFilter, NearestFilter, Object3D, Texture } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssetIndex } from './assets';
-import { artFromPresentation, disposeRoomArt, halfResUrl, leanLoaders, loadRoomArt, pixelLoaders, shipArtFromPresentation, type ArtLoaders } from './art';
+import { artFromPresentation, disposeRoomArt, halfResUrl, leanLoaders, loadFrontMap, loadRoomArt, noArt, pixelLoaders, shipArtFromPresentation, type ArtLoaders } from './art';
+import { frontMapOf } from './front';
+import { encodeGrey16 } from './grey16';
 import { parsePresentation } from './package';
 
 describe('artFromPresentation', () => {
@@ -30,6 +32,16 @@ describe('artFromPresentation', () => {
     expect(card.pixelHeight).toBe(166);
     expect(card.anims).toEqual({ 27: { url: '/u/a27', frames: 2, cell: [8, 16], anchor: [0.5, 0.9], delays: [10, 20], loop: false, next: 5 } });
     expect(warnings).toEqual(['art file art/a3.webp is not there: using greybox']);
+  });
+});
+
+describe('a card animation\'s stride', () => {
+  it('is carried to the card, and an animation without one has no stride key', () => {
+    const anim = (extra = '') => `{ image: art/w.webp, frames: 8, cell: [10, 20], anchor: [0.5, 1], delays: [100, 100, 100, 100, 100, 100, 100, 100]${extra} }`;
+    const config = parsePresentation(`art:\n  cards:\n    picard: { image: art/c.png, anims: { '0': ${anim(', stride: 1.6')}, '1': ${anim()} } }\n`);
+    const anims = artFromPresentation(config, new AssetIndex([['art/c.png', '/u/c'], ['art/w.webp', '/u/w']])).card('picard')!.anims!;
+    expect(anims[0]!.stride).toBe(1.6);
+    expect(anims[1]).not.toHaveProperty('stride');
   });
 });
 
@@ -282,6 +294,109 @@ describe('loadRoomArt', () => {
     const seen: [number, number][] = [];
     await loadRoomArt({ plate: 'p', normal: 'bad', gltf: 'g', masks: [{ object: 'o', url: 'm', rect: [0, 0, 1, 1], depth: 1 }] }, loaders, () => {}, (done, total) => seen.push([done, total]));
     expect(seen).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]]);
+  });
+});
+
+describe("a room's front map (Plan 39)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const texture = async () => new Texture();
+  const model = async () => new Object3D();
+  /** A 2x1 map: rows 100 and 200, as front.png holds them (row x 64). */
+  const png = () => encodeGrey16({ width: 2, height: 1, data: Uint16Array.of(6400, 12800) });
+
+  it('resolves through the asset index and warns once when the file is not there', () => {
+    const config = parsePresentation('art:\n  rooms:\n    w.s01: { front: art/f.png }\n    w.s02: { front: art/gone.png }\n    w.s03: { front: art/gone.png }\n');
+    const warnings: string[] = [];
+    const source = artFromPresentation(config, new AssetIndex([['art/f.png', '/u/f']]), m => warnings.push(m));
+    expect(source.room('w.s01')).toEqual({ front: '/u/f' });
+    expect(source.room('w.s02')).toEqual({});
+    expect(warnings).toEqual(['art file art/gone.png is not there: using greybox']);
+  });
+
+  it('is loaded by the front loader, not the texture one, and counted', async () => {
+    const front = new DataTexture();
+    const asked: string[] = [];
+    const seen: [number, number][] = [];
+    const art = await loadRoomArt({ plate: 'p', front: 'f' }, {
+      texture: async url => { asked.push(`texture:${url}`); return new Texture(); },
+      front: async url => { asked.push(`front:${url}`); return front; },
+      model,
+    }, () => {}, (done, total) => seen.push([done, total]));
+    expect(asked.sort()).toEqual(['front:f', 'texture:p']);
+    expect(art.front).toBe(front);
+    expect(seen).toEqual([[1, 2], [2, 2]]);
+  });
+
+  it('warns and is null when it fails, with the plate loaded', async () => {
+    const warnings: string[] = [];
+    const art = await loadRoomArt({ plate: 'p', front: 'f' }, { texture, front: async () => { throw new Error('404'); }, model }, m => warnings.push(m));
+    expect(warnings).toEqual(['could not load the front map (404): using greybox']);
+    expect(art.front).toBeNull();
+    expect(art.plate).toBeInstanceOf(Texture);
+  });
+
+  it('is fetched and decoded into rows by default, a loader without its own included', async () => {
+    const bytes = await png();
+    const fetched: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => { fetched.push(url); return new Response(new Uint8Array(bytes)); });
+    const art = await loadRoomArt({ front: '/u/f' }, { texture, model }, () => {});
+    expect(fetched).toEqual(['/u/f']);
+    expect([...frontMapOf(art.front!).rows]).toEqual([100, 200]);
+    disposeRoomArt(art);
+  });
+
+  it('refuses a response that is not ok', async () => {
+    vi.stubGlobal('fetch', async () => new Response('no', { status: 404 }));
+    await expect(loadFrontMap('/u/f')).rejects.toThrow('/u/f: 404');
+  });
+
+  it('is disposed with the room, and a room with no art has none', () => {
+    const front = new DataTexture();
+    const freed = vi.spyOn(front, 'dispose');
+    disposeRoomArt({ ...noArt(), front });
+    expect(freed).toHaveBeenCalledOnce();
+    expect(noArt().front).toBeNull();
+  });
+});
+
+describe("a room's door panel (Plan 45)", () => {
+  const model = async () => new Object3D();
+
+  it('loads a room\'s door panel with its art', async () => {
+    const config = parsePresentation('art:\n  rooms:\n    room: { plate: art/p.png, doorPanel: art/rooms/w/room/doors.png }\n    hall: { doorPanel: art/gone.png }\n');
+    const warnings: string[] = [];
+    const source = artFromPresentation(config, new AssetIndex([['art/p.png', '/u/p'], ['art/rooms/w/room/doors.png', '/u/doors']]), m => warnings.push(m));
+    expect(source.room('room')!.doorPanel).toBe('/u/doors');
+    expect(source.room('hall')).toEqual({});
+    expect(warnings).toEqual(['art file art/gone.png is not there: using greybox']);
+
+    const asked: string[] = [];
+    const seen: [number, number][] = [];
+    const art = await loadRoomArt(source.room('room')!, { texture: async (url, color) => { asked.push(`${url}:${color}`); return new Texture(); }, model }, () => {}, (done, total) => seen.push([done, total]));
+    expect(art.doorPanel).toBeInstanceOf(Texture);
+    expect(asked.sort()).toEqual(['/u/doors:true', '/u/p:true']);
+    expect(seen).toEqual([[1, 2], [2, 2]]);
+  });
+
+  it('is null when it fails, with the usual warning, and null with no panel', async () => {
+    const warnings: string[] = [];
+    const texture = async (url: string) => {
+      if (url === 'd') throw new Error('404');
+      return new Texture();
+    };
+    const art = await loadRoomArt({ plate: 'p', doorPanel: 'd' }, { texture, model }, m => warnings.push(m));
+    expect(warnings).toEqual(['could not load the door panel (404): using greybox']);
+    expect(art.doorPanel).toBeNull();
+    expect(art.plate).toBeInstanceOf(Texture);
+    expect((await loadRoomArt({ plate: 'p' }, { texture, model }, () => {})).doorPanel).toBeNull();
+    expect(noArt().doorPanel).toBeNull();
+  });
+
+  it('is disposed with the room', () => {
+    const doorPanel = new Texture();
+    const freed = vi.spyOn(doorPanel, 'dispose');
+    disposeRoomArt({ ...noArt(), doorPanel });
+    expect(freed).toHaveBeenCalledOnce();
   });
 });
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { SceneError } from '../model/scene';
 import type { YamlEdit } from '../model/yamlEdit';
-import { addMask, maskEntry, maskName, maskObjectPath, masksOf, removeMask } from './mask';
+import { addMask, cutMask, maskEntry, maskName, maskObjectPath, masksOf, removeMask } from './mask';
 
 const PLATE = { width: 1280, height: 960 };
 /** The entry a presentation edit puts in the masks. */
@@ -92,5 +92,38 @@ describe('masksOf and removeMask', () => {
     expect(parse(removeMask(one, 'away.ruins', 'away.ruins.mask_arch')).art.rooms['away.ruins']).toEqual({ plate: 'art/rooms/away/ruins/plate.png' });
     // (one that isn't there changes nothing)
     expect(removeMask(text, 'away.ruins', 'away.ruins.mask_door')).toBe(text);
+  });
+});
+
+describe('cutMask', () => {
+  /** What cutMask drew: its canvas's size and the drawImage call (OffscreenCanvas stubbed: the test has no 2D canvas). */
+  function stubCanvas() {
+    const drawn: { size: [number, number]; image: unknown[] } = { size: [0, 0], image: [] };
+    class Canvas {
+      constructor(width: number, height: number) { drawn.size = [width, height]; }
+      getContext() {
+        return { beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, clip() {}, drawImage: (...args: unknown[]) => { drawn.image = args; } };
+      }
+      convertToBlob() { return Promise.resolve(new Blob()); }
+    }
+    vi.stubGlobal('OffscreenCanvas', Canvas);
+    return drawn;
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const square = [{ x: 900, y: 300 }, { x: 940, y: 300 }, { x: 940, y: 340 }, { x: 900, y: 340 }];
+  const plate = {} as ImageBitmap;
+
+  it("cuts a wide scene's plate at the plate's pixels per scene pixel", async () => {
+    const drawn = stubCanvas();
+    await cutMask(plate, square, { width: 2048, height: 960 }, 1024);
+    expect(drawn.size).toEqual([80, 80]);
+    expect(drawn.image).toEqual([plate, -1800, -600, 2048, 960]);
+  });
+
+  it('cuts a 640 scene as before', async () => {
+    const drawn = stubCanvas();
+    await cutMask(plate, PILLAR, PLATE);
+    expect(drawn.size).toEqual([120, 240]);
+    expect(drawn.image).toEqual([plate, -200, -360, 1280, 960]);
   });
 });

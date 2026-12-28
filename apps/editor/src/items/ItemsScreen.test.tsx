@@ -271,6 +271,19 @@ describe('the items screen', () => {
     expect(section('Used in').textContent).toContain('nothing yet');
   });
 
+  it('links a cutscene that gives the item to it on the Timeline', async () => {
+    render(null, root);
+    const intro = { screen: 'away.landing', length: 2, cues: [{ t: 1, do: { alter: { object: 'rock', get: true, active: true } } }] };
+    vi.mocked(loadGame).mockResolvedValue({ id: 'mine', files: [...files(), { path: 'cutscenes/intro.yaml', text: stringify(intro), hash: 'h-intro' }], media: [ICON] });
+    await act(() => load());
+    await mount();
+    await pick('Rock');
+    const link = section('Used in').querySelector('button')!;
+    expect(link.textContent).toBe('given bycutscene intro');
+    await act(() => { link.click(); });
+    expect(editor.state.selection).toMatchObject({ tab: 'timeline', cutscene: 'intro' });
+  });
+
   it('refuses to delete an item in use, with the reason, and writes nothing', async () => {
     await pick('Tricorder');
     await act(() => { button('Delete').click(); });

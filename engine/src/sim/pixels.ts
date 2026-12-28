@@ -20,7 +20,11 @@ export function screenPixels(world: World): Projection | undefined {
 /** A screen's projection, if it has a pixel metric. */
 export function projectionOf(world: World, screen: string): Projection | undefined {
   const metric = world.content.screens[screen]?.pixelMetric;
-  if (!metric) return undefined;
+  return metric ? metricProjection(metric) : undefined;
+}
+
+/** A pixel metric's projection (one for each metric). */
+export function metricProjection(metric: PixelMetric): Projection {
   let p = projections.get(metric);
   if (!p) {
     p = new Projection(metric);
@@ -88,7 +92,11 @@ const floors = new WeakMap<PixelMetric, Map<string, WalkFloor>>();
 export function screenFloor(world: World): WalkFloor | undefined {
   const metric = world.content.screens[world.state.screen]?.pixelMetric;
   if (!metric) return undefined;
-  const open = world.state.regions[world.state.screen] ?? {};
+  return walkFloorOf(metric, world.state.regions[world.state.screen] ?? {});
+}
+
+/** A pixel metric's walkable floor with these regions open (its open regions' polygons). */
+export function walkFloorOf(metric: PixelMetric, open: Record<string, boolean>): WalkFloor {
   const walkable = metric.floor.filter(poly => open[poly.region] === true);
   // (one floor for each set of open regions: PathBlocks open and close them)
   const key = walkable.map(poly => poly.region).join(' ');

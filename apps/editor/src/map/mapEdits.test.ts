@@ -8,7 +8,7 @@ import { checkGame } from '../model/checks';
 import { sceneGraph } from '../model/graph';
 import { buildScene, type SceneDraft } from '../model/scene';
 import { game, object, screen } from '../model/testGame';
-import { addFlag, addScene, crewOrder, linkScenes, moveCard, playTeam, playUrl } from './mapEdits';
+import { addFlag, addScene, crewOrder, linkScenes, moveCard, playEntry, playTeam, playUrl } from './mapEdits';
 
 const LANDING: SceneDraft = {
   id: 'away.landing',
@@ -194,6 +194,18 @@ describe('playUrl', () => {
       .toBe('http://localhost:5173/?game=mine&dev&start=away.landing&entrance=arrival&team=officer,doctor');
     expect(playUrl('mine', 'away.landing', 'arrival', 'away.landing.guard', ['officer']))
       .toBe('http://localhost:5173/?game=mine&dev&start=away.landing&entrance=arrival&team=officer&talkTo=away.landing.guard');
+  });
+
+  it('playUrl plays a cutscene there', () => {
+    expect(playUrl('g', 'room', 'door', undefined, undefined, 'intro')).toBe('http://localhost:5173/?game=g&dev&start=room&entrance=door&cutscene=intro');
+    expect(playUrl('g', 'room', 'door', undefined, ['picard'], 'intro')).toMatch(/&team=picard&cutscene=intro$/);
+  });
+
+  it('playEntry starts the start scene at its entrance, another at its first entry', () => {
+    const c = game({ screens: [screen('away.landing', ['arrival']), screen('away.hall', ['north', 'south'])] });
+    expect(playEntry(c, 'away.landing', ['other'])).toBe('arrival');
+    expect(playEntry(c, 'away.hall', ['north', 'south'])).toBe('north');
+    expect(playEntry(c, 'away.hall', [])).toBeUndefined();
   });
 
   it('playUrl goes to VITE_EDITOR_PLAY_URL when it is set', () => {

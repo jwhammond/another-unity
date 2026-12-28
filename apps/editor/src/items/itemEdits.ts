@@ -11,9 +11,14 @@ export const ITEM_ID = /^[a-z][a-z0-9_]*$/;
 
 /** An id from the item's name ('Isolinear rod' → isolinear_rod), numbered from _2 past any taken. */
 export function itemId(name: string, taken: (id: string) => boolean): string {
+  return idFromName(name, taken, 'item');
+}
+
+/** An id (/^[a-z][a-z0-9_]*$/) from a name, `fallback` for a name without a letter, numbered from _2 past any taken. */
+export function idFromName(name: string, taken: (id: string) => boolean, fallback: string): string {
   // (an accented letter splits into the letter and its mark)
   const base = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_').replace(/^[0-9_]+|_+$/g, '') || 'item';
+    .replace(/[^a-z0-9]+/g, '_').replace(/^[0-9_]+|_+$/g, '') || fallback;
   let id = base;
   for (let n = 2; taken(id); n++) id = `${base}_${n}`;
   return id;

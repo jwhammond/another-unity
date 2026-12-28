@@ -11,7 +11,15 @@ const REPO = join(__dirname, '..', '..', '..');
 const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean);
 const BINARY = /\.(png|jpe?g|webp|gif|bmp|tga|tiff?|glb|gltf|blend|exr|hdr|ktx2?|safetensors|pth|ckpt|onnx|bin)$/i;
 /** Synthetic fixtures drawn or built by tests, and checked in on purpose. Add a path here only if it holds nothing from the game. */
-const ALLOWED = new Set<string>([]);
+const ALLOWED = new Set<string>([
+  // (the site's own icon, drawn from apps/web/public/favicon.svg by tools/icons/make-favicons.ts; tools/publish/allow.json allows it too)
+  'apps/web/public/apple-touch-icon.png',
+  // (the box room, drawn by tools/rooms/src/fixture.ts; fixture.test.ts checks these are exactly what it makes)
+  'tools/rooms/testdata/box.room/plate.png',
+  'tools/rooms/testdata/box.room/doors/hatch/1.png',
+  'tools/rooms/testdata/box.room/doors/hatch/2.png',
+  'tools/rooms/testdata/box.room/doors/hatch/3.png',
+]);
 /** The guards themselves, run on the tracked files and on made-up lists alike. */
 const binaries = (files: string[]): string[] => files.filter(f => BINARY.test(f) && !ALLOWED.has(f));
 const strayRefs = (files: string[]): string[] => files.filter(f => f.startsWith('art/refs/') && !/^art\/refs\/[a-z0-9-]+\.yaml$/.test(f));

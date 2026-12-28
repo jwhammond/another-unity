@@ -179,3 +179,30 @@ export function triangulate(points: Px[]): { triangles: [number, number, number]
   }
   return { triangles, left: left.length > 2 ? left.length : 0 };
 }
+
+const within = (a: Px, b: Px, p: Px) => Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y);
+
+/** Whether segments a-b and c-d cross or touch. */
+function segmentsMeet(a: Px, b: Px, c: Px, d: Px): boolean {
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  return (d1 === 0 && within(c, d, a)) || (d2 === 0 && within(c, d, b)) || (d3 === 0 && within(a, b, c)) || (d4 === 0 && within(a, b, d));
+}
+
+/**
+ * The first two edges of a closed polygon that share no corner and yet cross or touch, as indices (edge i runs from
+ * corner i to the next), or null when there are none: the editor refuses such a floor polygon.
+ */
+export function selfCrossing(points: Px[]): [number, number] | null {
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsMeet(points[i], points[(i + 1) % n], points[j], points[(j + 1) % n])) return [i, j];
+    }
+  }
+  return null;
+}

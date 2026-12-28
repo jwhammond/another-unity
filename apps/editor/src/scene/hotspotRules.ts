@@ -4,7 +4,7 @@
  * it leads and the line while it's locked, who it talks as, and a ship station's placeholder; read from and written to
  * its object.
  */
-import { NONE, type Condition, type Effect, type FlagTest, type Line, type ObjectDef, type RuleGroup } from '@another-unity/engine';
+import { NONE, type Condition, type Effect, type FlagTest, type Line, type ObjectDef, type RuleGroup, type TransitionKind } from '@another-unity/engine';
 import { carryCheck, checkCarry, effectFx, fxEffect, type CarryTest, type EditorFx } from '../model/items';
 import { diffInto, type YamlEdit } from '../model/yamlEdit';
 
@@ -16,7 +16,18 @@ export type Station = (typeof STATIONS)[number];
 
 export interface HotspotUse { item: string | typeof ANYTHING; speaker: string; line: Line; effects: EditorFx[] }
 
-export interface HotspotExit { to: string; entry: string; beam: boolean; onlyIf: FlagTest[]; carrying: CarryTest[]; locked: { speaker: string; line: Line } | null }
+export interface HotspotExit {
+  to: string;
+  entry: string;
+  beam: boolean;
+  onlyIf: FlagTest[];
+  carrying: CarryTest[];
+  /** The door's mask object, whose opening (its animation 1) plays to its end before the team goes. */
+  door: string | null;
+  locked: { speaker: string; line: Line } | null;
+  /** How the view changes screen as the team goes (absent: a cut). A beam has its own effect, so never on a beam. */
+  transition?: TransitionKind;
+}
 
 export interface HotspotRules {
   name: string;
@@ -45,10 +56,25 @@ const sayOf = (fx: Effect | undefined): { speaker: string; line: Line } | null =
 const plain = (when: Condition | undefined, allowed: string[] = []): boolean =>
   only(when, ['other', ...allowed]) && (when?.other === undefined || when.other === NONE);
 
-/** `{ when: { other: $none, flags, checks }, do: [screen | react beamTo] }`: where the exit goes, or null. */
+/** The effect that opens a door before the team goes through it: its mask object plays animation 1 to its end. */
+const openDoor = (door: string): Effect => ({ alter: { object: door, anim: { play: 1, wait: true } } });
+
+/** The door `fx` opens, if it is exactly openDoor's effect (with no `stop`, which would end the rule before the team goes). */
+function doorOf(fx: Effect): string | null {
+  if (!('alter' in fx) || Object.keys(fx).length !== 1 || !only(fx.alter, ['object', 'anim'])) return null;
+  const anim = fx.alter.anim;
+  return anim && 'play' in anim && only(anim, ['play', 'wait']) && anim.play === 1 && anim.wait === true ? fx.alter.object : null;
+}
+
+/**
+ * `{ when: { other: $none, flags, checks }, do: [openDoor?, screen | react beamTo] }`: where the exit goes, through
+ * which door, or null.
+ */
 function exitOf(g: RuleGroup): Omit<HotspotExit, 'locked'> | null {
-  if (!plain(g.when, ['flags', 'checks']) || g.do.length !== 1) return null;
-  const fx = g.do[0];
+  if (!plain(g.when, ['flags', 'checks']) || g.do.length < 1 || g.do.length > 2) return null;
+  const door = g.do.length === 2 ? doorOf(g.do[0]) : null;
+  if (g.do.length === 2 && door === null) return null;
+  const fx = g.do[g.do.length - 1];
   const onlyIf = g.when?.flags ?? [];
   const carrying: CarryTest[] = [];
   for (const check of g.when?.checks ?? []) {
@@ -56,12 +82,13 @@ function exitOf(g: RuleGroup): Omit<HotspotExit, 'locked'> | null {
     if (!test) return null;
     carrying.push(test);
   }
-  if ('screen' in fx && only(fx, ['screen']) && only(fx.screen, ['to', 'entrance']) && fx.screen.entrance !== undefined) {
-    return { to: fx.screen.to, entry: fx.screen.entrance, beam: false, onlyIf, carrying };
+  if ('screen' in fx && only(fx, ['screen']) && only(fx.screen, ['to', 'entrance', 'transition']) && fx.screen.entrance !== undefined) {
+    const { transition } = fx.screen;
+    return { to: fx.screen.to, entry: fx.screen.entrance, beam: false, onlyIf, carrying, door, ...(transition !== undefined && transition !== 'cut' ? { transition } : {}) };
   }
   if ('react' in fx && only(fx, ['react']) && only(fx.react, ['who', 'do']) && fx.react.who === 'team'
     && typeof fx.react.do === 'object' && 'beamTo' in fx.react.do && fx.react.do.beamTo.screen !== undefined) {
-    return { to: fx.react.do.beamTo.screen, entry: fx.react.do.beamTo.entrance, beam: true, onlyIf, carrying };
+    return { to: fx.react.do.beamTo.screen, entry: fx.react.do.beamTo.entrance, beam: true, onlyIf, carrying, door };
   }
   return null;
 }
@@ -146,14 +173,14 @@ const useGroup = (u: HotspotUse): RuleGroup => ending({
 function exitGroups(e: HotspotExit): RuleGroup[] {
   const go: Effect = e.beam
     ? { react: { who: 'team', do: { beamTo: { screen: e.to, entrance: e.entry } } } }
-    : { screen: { to: e.to, entrance: e.entry } };
+    : { screen: { to: e.to, entrance: e.entry, ...(e.transition !== undefined && e.transition !== 'cut' ? { transition: e.transition } : {}) } };
   const when = {
     other: NONE,
     ...(e.onlyIf.length > 0 ? { flags: e.onlyIf } : {}),
     ...(e.carrying.length > 0 ? { checks: e.carrying.map(carryCheck) } : {}),
   };
   return [
-    ending({ when, do: [go] }),
+    ending({ when, do: [...(e.door !== null ? [openDoor(e.door)] : []), go] }),
     ...(e.locked ? [ending({ when: { other: NONE }, do: [say(e.locked.speaker, e.locked.line)] })] : []),
   ];
 }

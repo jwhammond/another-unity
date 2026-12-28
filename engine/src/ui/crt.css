@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* the CRT filter (crt.tsx), over the whole frame and the movie dialog (41): from the top, scanlines (a row of the original's, its
+   lower half dark), an aperture mask of 3 device pixels, and a vignette. It never takes the pointer. */
+.au-crt {
+  position: absolute; inset: 0; pointer-events: none; z-index: 42;
+  background-image:
+    linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.22) 50%),
+    linear-gradient(to right, rgba(255, 0, 0, 0.05) 0 33.333%, rgba(0, 255, 0, 0.05) 33.333% 66.667%, rgba(0, 0, 255, 0.05) 66.667%),
+    radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.35) 100%);
+  background-size: 100% calc(100% / var(--au-crt-rows)), calc(3px / var(--au-dpr, 1)) 100%, 100% 100%;
+}

@@ -6,6 +6,7 @@ import type { Effect, GameContent, ObjectDef, ScreenDef } from '../content/types
 import { Projection } from '../content/projection';
 import { DEEP_FLOOR, DEEP_SCREEN, makeGame, makeWorld } from '../testing/fixture';
 import { runEffect } from './effects';
+import type { SimEvent } from './events';
 import type { HeadlessPresenter } from './presenter';
 import { advance, settle } from './settle';
 import type { World } from './world';
@@ -141,6 +142,32 @@ describe('screen changes', () => {
     });
     await settle(w);
     expect(w.obj('data').pos).toEqual({ x: 1, z: 1 });
+  });
+
+  it('carries the transition to the screenChanged event, and leaves it off when there is none', async () => {
+    const changes = (w: World) => {
+      const seen: Extract<SimEvent, { type: 'screenChanged' }>[] = [];
+      w.bus.on(e => { if (e.type === 'screenChanged') seen.push(e); });
+      return seen;
+    };
+    const w = world([lever({ screen: { to: 'hall', entrance: 'entry', transition: 'doors' } })]);
+    const changed = changes(w);
+    void w.act('use', { target: 'lever', who: 'picard' });
+    await settle(w);
+    expect(changed).toEqual([{ type: 'screenChanged', screen: 'hall', transition: 'doors' }]);
+
+    const plain = world([lever({ screen: { to: 'hall', entrance: 'entry' } })]);
+    const plainChanges = changes(plain);
+    void plain.act('use', { target: 'lever', who: 'picard' });
+    await settle(plain);
+    const [plainChange] = plainChanges;
+    expect(Object.keys(plainChange!)).toEqual(['type', 'screen']);
+  });
+
+  it('drops a transition on a change to the ship', async () => {
+    const w = world();
+    await exec(w, { screen: { to: '$ship', transition: 'fade' } });
+    expect(w.state.pendingScreen).toEqual({ to: '$ship', entrance: '' });
   });
 
   it('puts crew who are not with the team nowhere', () => {
@@ -288,6 +315,15 @@ describe('the current screen ($current, M3 Decision 2)', () => {
     expect(w.state.screen).toBe('room');
     expect(w.obj('picard').pos).toEqual({ x: 5, z: 5 });
     expect(w.state.pendingScreen).toBeNull();
+  });
+
+  it('dissolves a change to the current screen into itself', async () => {
+    const w = world([lever({ screen: { to: '$current', entrance: 'door', transition: 'dissolve' } })]);
+    const changed: SimEvent[] = [];
+    w.bus.on(e => { if (e.type === 'screenChanged') changed.push(e); });
+    void w.act('use', { target: 'lever', who: 'picard' });
+    await settle(w);
+    expect(changed).toEqual([{ type: 'screenChanged', screen: 'room', transition: 'dissolve' }]);
   });
 
   it('keeps a screen change already asked for (requestScreenChange with screen 0xff)', async () => {

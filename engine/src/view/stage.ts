@@ -22,30 +22,40 @@ import {
   PerspectiveCamera,
   OrthographicCamera,
   type Camera,
+  type DataTexture,
   type Material,
   type WebGLRenderer,
 } from 'three';
-import type { AnimFx, Vec2, Verb } from '../content/types';
+import type { AnimFx, GameContent, TransitionKind, Vec2, Verb } from '../content/types';
+import { namesTransitions } from '../content/transitions';
+import { TICKS_PER_SECOND } from '../sim/clock';
 import type { SimEvent } from '../sim/events';
 import type { Visual } from '../sim/presenter';
 import type { StopSignal } from '../sim/stop';
 import { FLAT_DEPTH } from '../content/projection';
 import { pixelAt, projectionOf, screenFloor, screenPixels } from '../sim/pixels';
+import { nextPoint, routeHeld, routeWaitingAt, waitTicks } from '../sim/routes';
 import type { World } from '../sim/world';
+import { walkSpeedOf } from '../content/walking';
 import { ACTOR_HEIGHT, ActorView, CardPlayer, FIRE_PHASER, clockDirection } from './actors';
 import { animationMillis, layerFrame, upcomingFrames, type LayerStrip } from './layerAnim';
 import { FrameRing } from './frameStream';
-import { fitQuad, fullyOccluded, maskQuad, moveQuad, rectOutlines, type Occluder } from './masks';
+import { fitQuad, fullyOccluded, maskQuad, moveQuad, rectOutlines, type MadeQuad, type Occluder } from './masks';
 import { textureBytes } from './textureMemory';
 import { canvasSurface, defaultLoaders, disposeRoomArt, loadRoomArt, type ArtLoaders, type ArtSource, type CellBitmap, type LayerSurface, type PageData, type RoomArt, type RoomMask } from './art';
 import { BeamRun, dissolveTick, setDissolve, type BeamTarget, type SparkleArt } from './beam';
+import { frontMapOf, frontState, setFront, setFrontPan } from './front';
+import { cardFrontRow, frontHides, frontRowAt } from './frontRows';
 import { PropBeam } from './propBeam';
 import { BEAM_MS, BeamView, beamLines, beamStep, muzzleDirection, muzzleStart, MUZZLE_CREW, MUZZLE_DIRECTIONS, type Px } from './phaserFx';
 import { phaserBeam } from './fx';
 import { NavMesh } from './navmesh';
-import { fallbackRoom, fitFlat, loadRoom, SCREEN_H, SCREEN_W, type RoomRegion, type RoomView, type Triangle } from './room';
+import { fallbackRoom, fitFlat, frameCamera, loadRoom, ndcToSceneX, panOf, SCREEN_H, SCREEN_W, type RoomRegion, type RoomView, type Triangle } from './room';
+import { easePan, panTarget } from './pan';
+import type { SceneFilter } from './package';
+import { ScreenPasses, type TransitionState } from './screenPasses';
 import type { PresentationClock } from './timeline';
-import { HURRY, Walker } from './walker';
+import { HURRY, RouteFollower, Walker } from './walker';
 import { RIFLE, STRIKE, STRIKE_HIT_FRAME, THROW, THROW_RELEASE_FRAME } from './crewAnims';
 import { Particles } from './particles';
 
@@ -86,6 +96,8 @@ export interface StageOptions {
   stripBudget?: number;
   /** The longest a screen change holds the frame left, in milliseconds (B5): then the next room shows with whatever of its art has come, and the rest pops in. 1500 by default. */
   holdMs?: number;
+  /** The filter a screen is drawn through (Plan 45; the session's: presentation's, none aboard the ship). Asked at each change and as the team leaves. None without it. */
+  filter?: (screen: string) => SceneFilter;
 }
 
 /** Frees the GPU side of everything under root: geometries, materials and their textures (each once). */
@@ -162,6 +174,8 @@ const ANIM_SECONDS = 0.6;
 /** How long a layer keeps a play that a script has just made on the screen, in milliseconds. */
 const LAYER_HOLD_MS = 160;
 const CREW_COLORS = [0xc0392b, 0xd4ac0d, 0x2e86c1, 0x8e44ad, 0x17a589, 0xca6f1e];
+/** A routed character's capsule, where it has no card. */
+const ROUTED_COLOR = 0x7f8c8d;
 /** How far across the screen, in the original's pixels, someone must be to be turned toward rather than faced. */
 const SIDE_PX = 40;
 const MARKER_GEOMETRY = new SphereGeometry(0.08, 8, 6);
@@ -258,6 +272,31 @@ export class Stage {
   private readonly cardFailed = new Set<string>();
   /** The away team just beamed down: hidden until the beam-in plays (an actor is made as the room loads, after the sim has said it arrived). */
   private readonly arriving = new Set<string>();
+  /** The scene column at the view's left edge (Plan 43), as it eases: 0 to the room's width less 640, and always 0 in a 640 room. Drawn at drawnPan. */
+  private pan = 0;
+  /** The room's width in scene pixels: a perspective screen's `width`, else 640 (a click scene never pans). */
+  private sceneWidth = SCREEN_W;
+  /**
+   * Where holdPan holds the view instead of following the leader, while it does: `glide` while it is still going there over the seconds it was
+   * given, from `from`, or, for a glide asked for while a room loads, from where that room enters (null). It outlasts a screen change (the
+   * room's entry starts at it) until let go.
+   */
+  private panHold: { x: number; glide?: { from: number | null; seconds: number; elapsed: number } } | null = null;
+  /** The screen transitions and the film filter (Plan 45): drawn through render targets only while one runs or the room is filmed. */
+  private readonly passes = new ScreenPasses();
+  /** The screen changes so far: each transition's seed. */
+  private changes = 0;
+  /** The held frame's room art (B5), for a change that overtakes the one that took it: its door panel is the room left's. */
+  private heldArt: RoomArt | null = null;
+  /** The door panel the last change while this frame is held gave the passes (they own it), for a doors change that overtakes it. */
+  private panelGiven: Texture | null = null;
+  /**
+   * The frame left, past its release, while a transition has yet to snapshot it (the room came in before the next frame was drawn): only the
+   * picture, freed once it is in the snapshot, or at the next change or detach.
+   */
+  private left: { scene: Scene; camera: Camera; free: () => void } | null = null;
+  /** The content of the world attached, until the first frame after it warms the transition's shader if the game has transitions. */
+  private warmFor: GameContent | null = null;
 
   constructor(private readonly opts: StageOptions) {
     this.scene.background = BACKGROUND;
@@ -275,6 +314,7 @@ export class Stage {
   attach(world: World): Promise<void> {
     this.detach(true);
     this.world = world;
+    this.warmFor = world.content;
     this.off = world.bus.on(e => this.onEvent(e));
     return this.enter(world.state.screen);
   }
@@ -285,6 +325,10 @@ export class Stage {
     this.off = null;
     this.loadToken++;
     this.loading = false;
+    // (a transition under way is dropped: what is drawn next, the frame kept or the next world's room, is drawn as it is; F3)
+    this.passes.cancel();
+    this.panelGiven = null;
+    this.freeLeft();
     const textures = [...this.cardTextures.values(), ...this.stripTextures.values()];
     for (const icon of this.iconTextures.values()) void icon.then(t => t?.dispose());
     this.iconTextures.clear();
@@ -322,6 +366,8 @@ export class Stage {
     for (const t of this.beamTextures.splice(0)) t.dispose();
     this.beamArts.clear();
     this.arriving.clear();
+    // (a hold is the world's cutscene's: the next world's play follows its own leader)
+    this.panHold = null;
     this.world = null;
     this.screen = null;
   }
@@ -337,11 +383,15 @@ export class Stage {
   /** What is under a point given in normalised device coordinates (-1..1, y up). */
   pick(ndc: { x: number; y: number }): Hit | null {
     const room = this.room;
-    // (while a room loads, or the frame left is held on show, nothing is picked: a click never acts on a room the player can't see, B5)
-    if (!room || !this.world || this.loading || this.held) return null;
+    // (while a room loads, the frame left is held on show, or a transition runs, nothing is picked: a click never acts on a room the player can't see, B5)
+    if (!room || !this.world || this.loading || this.held || this.passes.transitioning) return null;
     this.scene.updateMatrixWorld();
     this.raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), room.camera);
-    const hit = this.frontmost(this.raycaster.intersectObjects(this.pickables(), false).map(h => h.object), room, this.rectHits(ndc));
+    // (what is hidden behind the room's front map at this pixel is not there to click: what is behind it is picked)
+    const { x: px, y: py } = this.pointerPixel(ndc);
+    const seen = (id: string) => !this.hiddenAt(id, px, py);
+    const boxes = this.raycaster.intersectObjects(this.pickables(), false).map(h => h.object).filter(o => seen(String(o.userData.object)));
+    const hit = this.frontmost(boxes, room, this.rectHits(ndc).filter(r => seen(r.id)));
     if (hit) return { kind: 'object', id: hit };
     const floors = [...room.regions.values()].filter(r => this.isOpen(r)).map(r => r.mesh);
     const ground = this.raycaster.intersectObjects(floors, false)[0];
@@ -353,9 +403,31 @@ export class Stage {
     return near ? { kind: 'floor', at: { x: round3(near.point.x), z: round3(near.point.z) } } : null;
   }
 
+  /** The scene pixel under the pointer (the original's pointer is a whole pixel): the view's 640x480, from the pan. */
+  private pointerPixel(ndc: { x: number; y: number }): Px {
+    // (a scene pixel: in a wide room the view's column plus the pan)
+    const x = this.room ? ndcToSceneX(this.room.camera, ndc.x) : ((ndc.x + 1) / 2) * SCREEN_W;
+    return { x: Math.floor(x + 1e-6), y: Math.floor(((1 - ndc.y) / 2) * SCREEN_H + 1e-6) };
+  }
+
+  /**
+   * Whether the front map hides an object at scene pixel (px, py) (Plan 39; pointerPixel's, from the pan), at the row it is drawn with: a crew
+   * member's (its feet's, which mid-walk are not where the world has it yet), a card layer's object's quads'. Never anything else: a hotspot that
+   * is part of the plate is what is drawn there.
+   */
+  private hiddenAt(id: string, px: number, py: number): boolean {
+    const front = this.frontMap();
+    if (!front) return false;
+    const actor = this.actors.get(id);
+    const drawn = actor?.body ?? this.maskQuads.get(id);
+    const state = drawn ? frontState(drawn) : null;
+    const row = state?.on ? state.row : actor ? this.footPixel(id)?.y : undefined;
+    return row !== undefined && frontHides(frontRowAt(frontMapOf(front), px, py, this.sceneWidth), row);
+  }
+
   private floorUnder(ndc: { x: number; y: number }): boolean {
     const room = this.room;
-    if (!room || !this.world || this.loading || this.held) return false;
+    if (!room || !this.world || this.loading || this.held || this.passes.transitioning) return false;
     this.scene.updateMatrixWorld();
     this.raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), room.camera);
     const floors = [...room.regions.values()].filter(r => this.isOpen(r)).map(r => r.mesh);
@@ -373,9 +445,7 @@ export class Stage {
     const world = this.world;
     const room = this.room;
     if (!world || !room) return [];
-    // (the original's pointer is a whole pixel)
-    const px = Math.floor(((ndc.x + 1) / 2) * SCREEN_W + 1e-6);
-    const py = Math.floor(((1 - ndc.y) / 2) * SCREEN_H + 1e-6);
+    const { x: px, y: py } = this.pointerPixel(ndc);
     const out: { id: string; row: number }[] = [];
     for (const [id, h] of room.hotspots) {
       const o = world.state.objects[id];
@@ -402,6 +472,11 @@ export class Stage {
     return { rect: [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy], dy };
   }
 
+  /** The transition running (Plan 45), its kind, phase and level; null for none. */
+  get transition(): TransitionState | null {
+    return this.passes.state().transition;
+  }
+
   /** Whether the frame left is held on show while the next screen loads (B5): input to the room waits for the swap. */
   get holding(): boolean {
     return this.held !== null;
@@ -410,9 +485,10 @@ export class Stage {
   /**
    * Whether input to the room waits on the held frame: only within the hold's limit. Past it the picture may stay held while the room's model
    * is still loading (no greybox shows), but presses go through again; `pick` finds nothing until the room is in, so none acts on a room unseen.
+   * It waits too while a transition runs (Plan 45), its way in included.
    */
   get inputHeld(): boolean {
-    return this.held !== null && !this.holdSpent;
+    return (this.held !== null && !this.holdSpent) || this.passes.transitioning;
   }
 
   /** Whether the pointer's ray meets open floor itself (not a closed region or the ground off the floor, which a click is pulled in from): where Walk lights its pointer. */
@@ -435,11 +511,16 @@ export class Stage {
     return id;
   }
 
-  /** Whether the player is hurrying (Shift held): walks go HURRY times as fast. */
+  /** Whether the player is hurrying (Shift held): walks go HURRY times as fast (not while a cutscene plays: hurrying). */
   hurry = false;
 
-  /** The browser presenter's walk: along the navmesh to where the sim said, or until stopped. */
-  async walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2> {
+  /** Whether walks hurry now: Shift is input, which a cutscene locks, and its walks keep the timeline's pace. */
+  private get hurrying(): boolean {
+    return this.hurry && (this.world?.cutscene ?? null) === null;
+  }
+
+  /** The browser presenter's walk: along the navmesh to where the sim said, or until stopped; at `speed` m/s, else the game's walking speed. */
+  async walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal, speed?: number): Promise<Vec2> {
     await this.ready;
     const view = this.actors.get(actor);
     if (stop.stopped) return { ...from };
@@ -447,7 +528,7 @@ export class Stage {
     if (!view) return { ...to };
     const route = this.nav.path(from, to);
     if (!route.reachable) this.opts.warn?.(`no way for ${actor} to ${to.x},${to.z} over the floor: walking straight there`);
-    const walker = new Walker(from, route.points);
+    const walker = new Walker(from, route.points, speed ?? walkSpeedOf(this.world?.content.rules ?? {}));
     this.placeActor(view, from);
     view.walker = walker;
     return new Promise<Vec2>(resolve => {
@@ -455,7 +536,12 @@ export class Stage {
       const finish = (end: Vec2) => {
         if (settled) return;
         settled = true;
-        if (view.walker === walker) view.walker = null;
+        // (a walk cut short, by a shot or a reach, leaves no distance behind for what plays next; one
+        // superseded leaves the new walk's alone)
+        if (view.walker === walker) {
+          view.player?.travel(null);
+          view.walker = null;
+        }
         view.arrive = null;
         this.walks.delete(view);
         this.placeActor(view, end);
@@ -593,13 +679,13 @@ export class Stage {
     return c ? new Vector3(c.x, 0, c.z) : null;
   }
 
-  /** A world point as a pixel of the original's 640x480 picture, through the room's camera. */
+  /** A world point as a scene pixel (the original's, x from the scene's left edge), through the room's camera. */
   private pixelOfPoint(p: Vector3): Px | null {
     const room = this.room;
     if (!room) return null;
     room.camera.updateMatrixWorld(true);
     const v = p.clone().project(room.camera);
-    return { x: Math.round(((v.x + 1) / 2) * SCREEN_W), y: Math.round(((1 - v.y) / 2) * SCREEN_H) };
+    return { x: Math.round(ndcToSceneX(room.camera, v.x)), y: Math.round(((1 - v.y) / 2) * SCREEN_H) };
   }
 
   /** Where an object stands, in the original's pixels: its place on the floor (a whole pixel, as the original keeps positions). */
@@ -618,7 +704,7 @@ export class Stage {
    */
   private aimPixel(id: string): Px | null {
     const quad = this.maskQuads.get(id);
-    const made = quad?.userData.made as { rect: [number, number, number, number] } | undefined;
+    const made = quad?.userData.made as MadeQuad | undefined;
     if (made && this.shownMasks.has(id)) {
       const [dx, dy] = this.maskMoved.get(id) ?? [0, 0];
       const aim = this.art?.masks.find(m => m.object === id)?.aim;
@@ -775,7 +861,7 @@ export class Stage {
     else {
       room.camera.updateMatrixWorld(true);
       const v = new Vector3(o.pos.x, 0, o.pos.z).project(room.camera);
-      foot = { x: ((v.x + 1) / 2) * SCREEN_W, y: ((1 - v.y) / 2) * SCREEN_H };
+      foot = { x: ndcToSceneX(room.camera, v.x), y: ((1 - v.y) / 2) * SCREEN_H };
     }
     return new PropBeam(room.camera, this.scene, () => this.propQuads(id), foot, id);
   }
@@ -785,9 +871,16 @@ export class Stage {
     return this.time;
   }
 
-  /** One drawn frame: walkers move on, name tags follow. */
-  frame(dt: number): void {
+  /**
+   * One drawn frame: walkers move on, routed characters follow the sim, name tags follow. `alpha` is how far the frame is from the
+   * sim's last tick to its next (FixedLoop's): a routed character is drawn that far along its last tick's step. 1 draws it where the
+   * sim has it.
+   */
+  frame(dt: number, alpha = 1): void {
     this.time += Math.max(0, dt) * 1000;
+    this.passes.update(Math.max(0, dt));
+    // (a transition that ended before any frame was drawn has no snapshot to take)
+    if (!this.passes.snapshotPending) this.freeLeft();
     dissolveTick();
     this.particles.update(Math.max(0, dt));
     for (const b of this.beams) b.update(this.time);
@@ -796,41 +889,124 @@ export class Stage {
       if (step !== null) sh.view.show(beamLines(step, sh.at.start, sh.at.target));
     }
     for (const id of this.layers.keys()) this.updateLayer(id);
+    const world = this.world;
     for (const a of this.actors.values()) {
       const walker = a.walker;
+      const follower = a.follower;
+      const o = world?.state.objects[a.id];
+      if (follower && world && o) follower.sim(o.pos, world.state.tick);
       if (walker) {
         // (only the pace changes: the walk ends where the sim said, so hurrying leaves the game's state alone)
-        walker.advance(this.hurry ? dt * HURRY : dt);
+        walker.advance(this.hurrying ? dt * HURRY : dt);
         this.placeActor(a, walker.position);
         a.face(walker.heading);
+        // (a routed character walked by a script: its follower keeps up, so it doesn't step from where it was once the walk ends)
+        follower?.follow(walker.position, dt);
         if (walker.done) a.arrive?.();
+      } else if (follower) {
+        this.followRoute(a, follower, dt, alpha);
       }
+      // (before driveCard: one that has to stand up first doesn't start its walk)
+      if (follower) this.routeRise(a);
       this.driveCard(a);
+      // (after driveCard: the stand it sets on stopping doesn't replace the pose)
+      if (follower) this.routePose(a, follower);
     }
+    // (after the actors move: the view follows the leader where it is drawn this frame)
+    this.followPan(Math.max(0, dt));
     this.placeLabels();
   }
 
-  /** Plays a card's animation for what the actor is doing: a walk in the screen direction of its step, a stand when it stops. */
+  /** A routed character goes to where the sim has it (`alpha` of the way along its last tick's step), turned the way it stepped. */
+  private followRoute(a: ActorView, follower: RouteFollower, dt: number, alpha: number): void {
+    if (!this.world?.state.objects[a.id]) return;
+    const was = follower.position;
+    // (a jump, as `alter at` makes, counts as distance walked like any step)
+    follower.follow(follower.between(alpha), dt);
+    const p = follower.position;
+    if (p.x === was.x && p.z === was.z) return;
+    this.placeActor(a, p);
+    a.face(follower.heading);
+  }
+
+  /**
+   * Once a routed character has stopped at a point it waits at, it turns to the point's clock (with a stand that way) and plays the point's
+   * animation: a crew action or pose from that stand, or a card animation by its index. Once per stop: moving again lets the next one play.
+   */
+  private routePose(a: ActorView, follower: RouteFollower): void {
+    if (!follower.done) a.routePosed = null;
+    const world = this.world;
+    const route = world?.content.objects[a.id]?.route;
+    const progress = world?.state.routes?.[a.id];
+    if (a.walker || !follower.done || a.isDown || !route || !progress) return;
+    const at = routeWaitingAt(route, progress);
+    if (at === null || at === a.routePosed) return;
+    a.routePosed = at;
+    const { anim, face } = route.points[at]!;
+    const player = a.player;
+    if (face !== undefined) {
+      a.lastDir = face;
+      player?.set({ kind: 'stand', dir: face });
+    }
+    if (typeof anim === 'number') player?.start(anim);
+    else if (anim !== undefined) a.act(anim);
+    a.updateCard();
+  }
+
+  /**
+   * A routed character kneeling or sitting at a point stands up before it walks on. The sim says when its wait ends, so the stand-up
+   * starts as long before then as it takes, and it is up as the sim moves it on. One that moves on before it is up (a wait shorter than
+   * the stand-up, or a card that came late) stands up as it goes: driveCard holds the walk until it is up, while the view keeps to
+   * where the sim has it. At the end of a route that stops there, or while something holds it, it stays as it is.
+   */
+  private routeRise(a: ActorView): void {
+    const world = this.world;
+    const route = world?.content.objects[a.id]?.route;
+    const progress = world?.state.routes?.[a.id];
+    const player = a.player;
+    if (!world || !route || !progress || progress.stopped || !player || a.walker || a.isDown || routeHeld(world, a.id)) return;
+    if (nextPoint(route, progress.at) === null) return;
+    const rise = a.standUp();
+    if (rise === null) return;
+    const takes = player.duration(rise);
+    const left = ((waitTicks(route.points[progress.at]!) - progress.ticks) * 1000) / TICKS_PER_SECOND;
+    if (left > takes) return;
+    a.act('stand');
+    a.risingUntil = this.time + takes;
+  }
+
+  /**
+   * Plays a card's animation for what the actor is doing: a walk in the screen direction of its step, a stand when it stops. A walk
+   * tells the card how far it has gone, which steps a strided one; anything else tells it there is no distance.
+   */
   private driveCard(a: ActorView): void {
     const player = a.player;
     if (!player) return;
-    const walker = a.walker;
+    const walker = a.walker ?? a.follower;
     // (one put down plays its fall and lies: ActorView.setDown)
     if (a.isDown) {
+      player.travel(null);
       a.updateCard();
       return;
     }
-    if (walker && !walker.done) {
+    // (one standing up walks once it is up: routeRise. Its cycle starts then, not counting the ground covered while it rose)
+    if (a.risingUntil > this.time) a.follower?.restart();
+    if (walker && !walker.done && a.risingUntil <= this.time) {
       const dir = this.screenDirection(a, walker.heading);
       if (dir !== null) a.lastDir = dir;
-      // (hurrying, a card with a run runs: the walk's pace is the walk's; at the ready with the rifle, it walks with it)
+      // (hurrying, a card with a run runs: the walk's pace is the walk's; at the ready with the rifle, it walks with it. A routed character
+      // keeps its route's pace)
       const armed = a.armedUntil > this.time;
-      player.set(this.hurry && !armed ? { kind: 'run', dir: a.lastDir } : { kind: 'walk', dir: a.lastDir, ...(armed ? { armed } : {}) });
+      player.set(this.hurrying && !armed && a.walker ? { kind: 'run', dir: a.lastDir } : { kind: 'walk', dir: a.lastDir, ...(armed ? { armed } : {}) });
+      player.travel(walker.travelled);
       a.walkingCard = true;
-    } else if (a.walkingCard) {
-      a.walkingCard = false;
-      a.side = 'front';
-      player.set({ kind: 'stand', dir: a.lastDir, ...(a.armedUntil > this.time ? { armed: true } : {}) });
+    } else {
+      player.travel(null);
+      if (a.walkingCard) {
+        a.walkingCard = false;
+        a.side = 'front';
+        player.set({ kind: 'stand', dir: a.lastDir, ...(a.armedUntil > this.time ? { armed: true } : {}) });
+      }
     }
     a.updateCard();
   }
@@ -886,18 +1062,46 @@ export class Stage {
     a.updateCard();
   }
 
+  /**
+   * Draws the frame to the target bound (the screen, at its full viewport): the held frame while there is one, else the room. While a transition
+   * runs or the room is filmed (Plan 45) it goes through the passes, which snapshot the frame left once and draw the frame on show each frame;
+   * with neither a held frame nor a room, that is a clear.
+   */
   render(renderer: WebGLRenderer): void {
-    if (this.held) renderer.render(this.held.scene, this.held.camera);
-    else if (this.room) renderer.render(this.scene, this.room.camera);
+    const content = this.warmFor;
+    if (content) {
+      this.warmFor = null;
+      if (namesTransitions(content)) this.passes.warm(renderer);
+    }
+    if (!this.passes.active) {
+      if (this.held) renderer.render(this.held.scene, this.held.camera);
+      else if (this.room) renderer.render(this.scene, this.room.camera);
+      return;
+    }
+    const room = this.room;
+    const draw = (f: { scene: Scene; camera: Camera } | null) => (f ? (r: WebGLRenderer) => r.render(f.scene, f.camera) : null);
+    const nothing = () => {};
+    const shown = draw(this.held) ?? (room ? (r: WebGLRenderer) => r.render(this.scene, room.camera) : nothing);
+    this.passes.render(renderer, draw(this.held ?? this.left) ?? shown, shown);
+    if (!this.passes.snapshotPending) this.freeLeft();
+  }
+
+  /** The frame left kept for the snapshot goes, and with it the cards and strips only it drew (their freeing waited for it). */
+  private freeLeft(): void {
+    if (!this.left) return;
+    this.left.free();
+    this.left = null;
+    this.freeUnusedCards();
   }
 
   /** Where an object is drawn, in CSS pixels within a canvas of this size (tests and the dev tools). */
   screenPoint(id: string, width: number, height: number): { x: number; y: number } | null {
-    // (a hotspot with its rectangle is where that is: the middle of it, the pixels a click there picks it at)
-    const spot = this.room?.hotspots.get(id);
+    // (a hotspot with its rectangle is where that is: the middle of it, the pixels a click there picks it at. A routed character is its actor)
+    const spot = this.actors.has(id) ? undefined : this.room?.hotspots.get(id);
     if (spot?.rect && this.room) {
       const [x0, y0, x1, y1] = this.rectNow(id, spot.rect, this.room).rect;
-      return { x: (((x0 + x1) / 2) / SCREEN_W) * width, y: (((y0 + y1) / 2) / SCREEN_H) * height };
+      // (the rectangle is in scene pixels: the view starts at the pan)
+      return { x: (((x0 + x1) / 2 - panOf(this.room.camera)) / SCREEN_W) * width, y: (((y0 + y1) / 2) / SCREEN_H) * height };
     }
     const p = this.centre(id);
     if (!p || !this.room) return null;
@@ -917,21 +1121,29 @@ export class Stage {
   }
 
   /** What the current room shows: for the dev handle and tests. `masks` are the room's mask and prop layers, `shown` the ones drawn now (their object is here and active). */
-  artState(): { screen: string | null; plate: boolean; model: boolean; masks: string[]; shown: string[]; cards: string[]; cardAnims: Record<string, number>; layers: { object: string; anim: number; frame: number | null; still: boolean }[]; beams: { objects: string[]; out: boolean; sparkle: 0 | 1; level: number }[]; shots: { from: string; to: string; step: number; start: [number, number]; target: [number, number] }[]; moved: Record<string, [number, number]>; on: boolean; held: boolean } {
+  artState(): { screen: string | null; plate: boolean; model: boolean; masks: string[]; shown: string[]; cards: string[]; cardAnims: Record<string, number>; layers: { object: string; anim: number; frame: number | null; still: boolean }[]; beams: { objects: string[]; out: boolean; sparkle: 0 | 1; level: number }[]; shots: { from: string; to: string; step: number; start: [number, number]; target: [number, number] }[]; moved: Record<string, [number, number]>; on: boolean; held: boolean; front: boolean; pan: number; doorPanel: boolean; transition: TransitionState | null; filter: SceneFilter } {
     const art = this.art;
-    const on = this.debug.art && art !== null && (art.plate !== null || art.model !== null);
+    const on = this.artOn();
     // (`layers` are the animated ones shown: the animation they draw and its frame, or `still` where they draw the fallback because the animation has no strip)
     const layers = on ? [...this.layers].filter(([id]) => this.shownMasks.has(id)).map(([object, l]) => ({ object, anim: l.frame?.anim ?? l.anim, frame: l.frame?.index ?? null, still: l.frame === null })) : [];
-    return { screen: this.screen, plate: on && art?.plate != null, model: on && art?.model != null, masks: on ? [...this.maskQuads.keys()] : [], shown: on ? [...this.maskQuads.keys()].filter(id => this.shownMasks.has(id)) : [], cards: [...this.actors].filter(([, a]) => a.card !== null).map(([id]) => id), cardAnims: Object.fromEntries([...this.actors].flatMap(([id, a]) => { const f = a.card !== null ? a.player?.frame() : null; return f ? [[id, f.anim] as const] : []; })), layers, beams: this.beams.map(b => ({ objects: [...b.objects], out: b.out, sparkle: b.phase(this.time).sparkle, level: b.level })), shots: this.shots.map(sh => ({ from: sh.from, to: sh.to, step: beamStep(this.time - sh.start) ?? 15, start: [sh.at.start.x, sh.at.start.y], target: [sh.at.target.x, sh.at.target.y] })), moved: Object.fromEntries(this.maskMoved), on, held: this.held !== null };
+    return { screen: this.screen, plate: on && art?.plate != null, model: on && art?.model != null, masks: on ? [...this.maskQuads.keys()] : [], shown: on ? [...this.maskQuads.keys()].filter(id => this.shownMasks.has(id)) : [], cards: [...this.actors].filter(([, a]) => a.card !== null).map(([id]) => id), cardAnims: Object.fromEntries([...this.actors].flatMap(([id, a]) => { const f = a.card !== null ? a.player?.frame() : null; return f ? [[id, f.anim] as const] : []; })), layers, beams: this.beams.map(b => ({ objects: [...b.objects], out: b.out, sparkle: b.phase(this.time).sparkle, level: b.level })), shots: this.shots.map(sh => ({ from: sh.from, to: sh.to, step: beamStep(this.time - sh.start) ?? 15, start: [sh.at.start.x, sh.at.start.y], target: [sh.at.target.x, sh.at.target.y] })), moved: Object.fromEntries(this.maskMoved), on, held: this.held !== null, front: this.frontMap() !== null, pan: this.drawnPan(), doorPanel: on && art?.doorPanel != null, ...this.passes.state() };
   }
 
   private onEvent(e: SimEvent): void {
     switch (e.type) {
       case 'screenChanged':
-        void this.enter(e.screen);
+        void this.enter(e.screen, e.transition);
+        break;
+      case 'leftAwayMission':
+        // (aboard, the screen is still the last one the team was on: the filter option says what is drawn now)
+        if (this.screen !== null) this.passes.setFilter(this.opts.filter?.(this.screen) ?? 'none');
         break;
       case 'regionsChanged':
-        if (e.screen === this.screen) this.rebuildNav();
+        if (e.screen === this.screen) {
+          this.rebuildNav();
+          // (a card mask on a region that opened or closed now stands on the floor, or off it)
+          this.applyFront();
+        }
         break;
       case 'objectChanged':
         this.syncObject(e.id);
@@ -1093,13 +1305,21 @@ export class Stage {
    * side by side; the swap is one frame, once the room, the art (unless it failed or is off) and the cards are in place. The new room is the one
    * picked and walked as soon as its model is in, so input never waits on the art. A later screen change frees what this one loaded.
    */
-  private enter(screen: string): Promise<void> {
+  private enter(screen: string, transition: TransitionKind = 'cut'): Promise<void> {
     const world = this.world;
     this.screen = screen;
     if (!world) return Promise.resolve();
     const token = ++this.loadToken;
+    // (Plan 45: the doors are the room left's, read before the hold takes it; the filter is the next room's, from when it is on show)
+    const doorPanel = transition === 'doors' ? this.takeDoorPanel() : null;
+    this.freeLeft();
     this.hold();
+    this.passes.begin(transition, { doorPanel, seed: ++this.changes });
+    this.panelGiven = doorPanel;
+    this.passes.setFilter(this.opts.filter?.(screen) ?? 'none');
     this.loading = true;
+    // (a glide under way is cut short by the change: the next room starts at its end; one asked for from now on glides in that room)
+    if (this.panHold?.glide) this.panHold = { x: this.panHold.x };
     this.settleSwap?.();
     this.artDone = new Promise<void>(resolve => {
       this.settleSwap = resolve;
@@ -1137,6 +1357,7 @@ export class Stage {
       return;
     }
     const camera: Camera = this.room?.camera ?? new PerspectiveCamera();
+    this.heldArt = this.art;
     const taken = this.takeRoom();
     const scene = new Scene();
     scene.background = taken.background;
@@ -1165,13 +1386,36 @@ export class Stage {
       if (!this.held) return;
       this.holdSpent = true;
       if (this.world) this.tryRelease();
-      else this.dropHeld();
+      else {
+        // (no world to show: a transition has nothing to go to; F3)
+        this.dropHeld();
+        this.passes.cancel();
+      }
     }, this.opts.holdMs ?? 1500);
   }
 
-  private dropHeld(): void {
-    this.held?.free();
+  /** The held frame goes; with `keep`, a transition still to snapshot it keeps its picture (`left`) until it has. */
+  private dropHeld(keep = false): void {
+    if (keep && this.held) {
+      this.freeLeft();
+      this.left = this.held;
+    } else this.held?.free();
     this.held = null;
+    this.heldArt = null;
+    this.panelGiven = null;
+  }
+
+  /**
+   * The door panel of the room on show, for a doors change (F2): the stage's room's, or, while a frame is held, the held room's, or the one a
+   * change overtaken gave. It is the passes' from here: taken off the room's art, so the room's art going does not free it. With the art off,
+   * plain panels.
+   */
+  private takeDoorPanel(): Texture | null {
+    if (!this.debug.art) return null;
+    const art = this.held ? this.heldArt : this.art;
+    const panel = art?.doorPanel ?? (this.held ? this.panelGiven : null);
+    if (art) art.doorPanel = null;
+    return panel;
   }
 
   /** Swaps the held frame for the stage once the current screen's room, art and cards are in place. */
@@ -1184,8 +1428,12 @@ export class Stage {
       clearTimeout(this.holdTimer);
       this.holdTimer = null;
     }
-    this.dropHeld();
-    this.freeUnusedCards();
+    // (the new room is on show: a transition's way in starts, and its filter takes over; F3. A frame kept for the snapshot still draws the
+    // cards of those who stayed behind: they are freed with it)
+    const keep = this.passes.snapshotPending;
+    this.dropHeld(keep);
+    this.passes.ready();
+    if (!keep) this.freeUnusedCards();
     this.settleIfDone();
   }
 
@@ -1276,13 +1524,21 @@ export class Stage {
     this.applyArt();
   }
 
+  /** Whether the room's art is on: the art view is, and the room has a plate or a model to show. */
+  private artOn(): boolean {
+    const art = this.art;
+    return this.debug.art && art !== null && (art.plate !== null || art.model !== null);
+  }
+
   /** Plate as the background; the greybox's look hidden but still picked and walked (Review Focus 1). */
   private applyArt(): void {
     const room = this.room;
     const art = this.art;
     if (!room) return;
-    const on = this.debug.art && art !== null && (art.plate !== null || art.model !== null);
+    const on = this.artOn();
     this.scene.background = on && art?.plate ? art.plate : BACKGROUND;
+    // (the room comes before its art: the plate is put in at the pan the room started with)
+    this.placePlate();
     if (art?.model) art.model.visible = on;
     const regions = new Set([...room.regions.values()].map(r => r.mesh));
     const hotspots = new Set([...room.hotspots.values()].map(h => h.mesh));
@@ -1298,6 +1554,47 @@ export class Stage {
     });
     this.applyMasks();
     this.applyCards();
+    this.applyFront();
+  }
+
+  /** The front map the figures are tested against (Plan 39): the room's, while its art is on and the screen's floor is in perspective; else null (a flat screen has no depth). */
+  private frontMap(): DataTexture | null {
+    const art = this.art;
+    if (!this.artOn() || !art?.front || !this.world || this.screen === null) return null;
+    return projectionOf(this.world, this.screen)?.params.kind === 'perspective' ? art.front : null;
+  }
+
+  /** Tests the crew and the card masks against the front map, or turns the test off where there is none. */
+  private applyFront(): void {
+    const front = this.frontMap();
+    for (const actor of this.actors.values()) actor.setFront(front);
+    for (const id of this.maskQuads.keys()) this.frontMask(id, front);
+  }
+
+  /**
+   * Tests a card mask's quads, its still and its strips', at the row the object stands on as the rules have moved it: on the floor its depth row, off
+   * it the surface behind its foot (cardFrontRow). One foot for the object, the mask's own (its rect's bottom middle on its depth row), so an
+   * animation's frames never change the row. A cut of the plate is never tested: it is the plate.
+   */
+  private frontMask(id: string, front: DataTexture | null = this.frontMap()): void {
+    const still = this.maskQuads.get(id);
+    const made = still?.userData.made as MadeQuad | undefined;
+    if (!still || !made?.card) return;
+    const quads = this.propQuads(id);
+    if (!front) {
+      for (const quad of quads) setFront(quad, null, 0);
+      return;
+    }
+    const floor = this.world ? screenFloor(this.world) : undefined;
+    const [dx, dy] = this.maskMoved.get(id) ?? [0, 0];
+    const depth = made.depth + dy;
+    const foot = { x: made.rect[0] + dx + made.rect[2] / 2, y: depth };
+    const row = cardFrontRow(frontMapOf(front), depth, foot, floor?.isWalkable(foot) ?? false, this.sceneWidth);
+    for (const quad of quads) {
+      setFront(quad, front, row);
+      // (right after: a quad tested for the first time is panned as it is patched, Plan 43)
+      setFrontPan(quad, this.drawnPan(), this.sceneWidth);
+    }
   }
 
   /** A mask shows while art is on and its object is here and active (some start inactive and are switched on by the rules). */
@@ -1353,7 +1650,10 @@ export class Stage {
     const was = this.maskMoved.get(id) ?? [0, 0];
     if (d[0] === was[0] && d[1] === was[1]) return;
     const quads = [quad, ...(this.layers.get(id)?.quads.values() ?? [])];
-    if (quads.every(q => moveQuad(room.camera, q, d[0], d[1]))) this.maskMoved.set(id, d);
+    if (quads.every(q => moveQuad(room.camera, q, d[0], d[1]))) {
+      this.maskMoved.set(id, d);
+      this.frontMask(id);
+    }
   }
 
   /** A layer for a mask that has animation strips: a quad over each strip's cell (the union of the animation's frames), drawn instead of the still while its frame is there. */
@@ -1492,6 +1792,8 @@ export class Stage {
           const anims = def.anims;
           const player = anims ? new CardPlayer({ anims }, () => this.time) : undefined;
           player?.set({ kind: 'stand', dir: actor.lastDir });
+          // (a routed character waiting at a point plays its pose again with the new card: one it stopped at before the card came had none to play)
+          if (actor.follower) actor.routePosed = null;
           actor.setCard({
             texture, frames: def.frames, anchor: def.anchor,
             ...(def.pixelHeight !== undefined ? { pixelHeight: def.pixelHeight } : {}),
@@ -1535,7 +1837,8 @@ export class Stage {
   /** Frees the least recently used strips until the rest fit the budget; one asked for in the last two seconds stays (it is being played). */
   private trimStrips(): void {
     const budget = this.opts.stripBudget;
-    if (budget === undefined) return;
+    // (not while the frame left is kept for a snapshot: it may draw any of them)
+    if (budget === undefined || this.left) return;
     const size = (t: Texture): number => {
       const image = t.image as { width?: number; height?: number } | undefined;
       return textureBytes(image?.width ?? 0, image?.height ?? 0, t.generateMipmaps);
@@ -1715,8 +2018,146 @@ export class Stage {
       h.mesh.material = material;
     }
     this.room = room;
+    // (framed before anything is laid out from scene pixels, the hotspots' outlines among them: where a pixel is depends on the scene's width)
+    this.sceneWidth = this.widthOf(room);
+    // (a glide here was asked for while the room loaded: it starts from where the room enters, as a cutscene's opening pan does)
+    const glide = this.panHold?.glide;
+    this.pan = glide ? (glide.from === null ? this.leaderEntryPan() : this.clampPan(glide.from)) : this.entryPan();
+    if (glide) glide.from = this.pan;
+    this.applyPan();
     this.scene.add(room.root);
     this.rebuildNav();
+  }
+
+  /**
+   * Holds the view at scene column `x` (clamped to the scene) instead of following the leader: over `seconds` from where it is, eased in and out,
+   * when they're given (a cutscene's pan); at once when they're 0 or fewer; else eased at PAN_RATE. `null` lets go: the view follows the leader again.
+   * A hold outlasts a screen change: a wide room entered while it is on starts at it. A glide asked for while a room loads starts, once the room
+   * is in, from where it enters (at the hold before, or with the leader in view). An `x` that is not a finite number is ignored.
+   */
+  holdPan(x: number | null, seconds?: number): void {
+    if (x === null) {
+      this.panHold = null;
+      return;
+    }
+    if (!Number.isFinite(x)) return;
+    if (seconds !== undefined && seconds > 0) {
+      const before = this.panHold;
+      // (while a room loads, the pan is the room left's: the glide starts from the next room's entry, which the hold before says if there is one)
+      const from = this.loading ? (before?.glide ? before.glide.from : (before?.x ?? null)) : this.pan;
+      this.panHold = { x, glide: { from, seconds, elapsed: 0 } };
+      return;
+    }
+    this.panHold = { x };
+    if (seconds === undefined) return;
+    this.pan = this.clampPan(x);
+    this.applyPan();
+  }
+
+  /** A room's width in scene pixels: its screen's `width` where the floor is in perspective and the room's camera is too; else 640. */
+  private widthOf(room: RoomView): number {
+    const world = this.world;
+    const screen = this.screen;
+    if (!world || screen === null || !(room.camera instanceof PerspectiveCamera)) return SCREEN_W;
+    if (projectionOf(world, screen)?.params.kind !== 'perspective') return SCREEN_W;
+    return Math.max(SCREEN_W, world.content.screens[screen]?.width ?? SCREEN_W);
+  }
+
+  private clampPan(x: number): number {
+    return Math.min(Math.max(x, 0), this.sceneWidth - SCREEN_W);
+  }
+
+  /** Where the view starts in a room just put in: at the hold, if there is one; else with the leader in view, as close to the left edge as that allows. */
+  private entryPan(): number {
+    return this.panHold ? this.clampPan(this.panHold.x) : this.leaderEntryPan();
+  }
+
+  /** The leader in view, as close to the left edge as that allows; 0 where the leader isn't here. */
+  private leaderEntryPan(): number {
+    const world = this.world;
+    const leader = world?.state.currentActor;
+    const o = leader !== undefined ? world?.state.objects[leader] : undefined;
+    const foot = leader !== undefined && o?.screen === this.screen ? this.footPixel(leader) : null;
+    return foot ? panTarget(foot.x, 0, this.sceneWidth) : 0;
+  }
+
+  /** The leader's column, where it is drawn this frame (the sim moves it only once a walk is over), or null where it isn't drawn here. */
+  private leaderColumn(): number | null {
+    const world = this.world;
+    const actor = world ? this.actors.get(world.state.currentActor) : undefined;
+    const fit = world ? screenPixels(world) : undefined;
+    return actor && fit ? pixelAt(fit, actor.position).x : null;
+  }
+
+  /** One frame of a wide room's view: on to the hold, or toward keeping the leader in view. A 640 room is left alone. */
+  private followPan(dt: number): void {
+    if (!this.room || this.sceneWidth <= SCREEN_W) return;
+    const hold = this.panHold;
+    let next: number;
+    if (hold?.glide) {
+      const g = hold.glide;
+      const to = this.clampPan(hold.x);
+      g.elapsed += dt;
+      // (within a whisker of the end it is there: a second of frames doesn't add up to exactly a second)
+      if (g.elapsed >= g.seconds - 1e-9) {
+        next = to;
+        delete hold.glide;
+      } else {
+        const t = g.elapsed / g.seconds;
+        // (a room is in, so its entry has set where the glide starts)
+        const from = g.from ?? this.pan;
+        next = from + (to - from) * t * t * (3 - 2 * t);
+      }
+    } else if (hold) {
+      next = easePan(this.pan, this.clampPan(hold.x), dt);
+    } else {
+      const leader = this.leaderColumn();
+      next = leader === null ? this.pan : easePan(this.pan, panTarget(leader, this.pan, this.sceneWidth), dt);
+    }
+    if (next === this.pan) return;
+    const drawn = this.drawnPan();
+    this.pan = next;
+    // (the eased pan moves smoothly; what is drawn moves a whole pixel at a time)
+    if (this.drawnPan() !== drawn) this.applyPan();
+  }
+
+  /**
+   * The pan as it is drawn: the eased pan at a whole scene pixel, as the original scrolled. The camera, the plate and the front test all
+   * take it, so the CPU's depth tests and the GPU's read the same texel, and the plate doesn't shimmer as the view eases.
+   */
+  private drawnPan(): number {
+    return Math.round(this.pan);
+  }
+
+  /**
+   * Puts the room's camera, plate and front test where the pan is: a wide room's view window is moved; a 640 room's camera is never touched,
+   * and its front test is a 640 scene's, (0, 640), as it always was.
+   */
+  private applyPan(): void {
+    const camera = this.room?.camera;
+    if (this.sceneWidth > SCREEN_W && camera instanceof PerspectiveCamera) {
+      frameCamera(camera, Number(camera.userData.horizonY ?? SCREEN_H / 2), { width: this.sceneWidth, x: this.drawnPan() });
+    }
+    this.placePlate();
+    this.panFront();
+  }
+
+  /**
+   * Pans the front test of everything tested against the front map (the crew's parts, the card masks' quads) with the view (Plan 43). Each
+   * material keeps its own: the frame held through a screen change (B5) still draws the room left at its own pan.
+   */
+  private panFront(): void {
+    const pan = this.drawnPan();
+    for (const actor of this.actors.values()) actor.setFrontPan(pan, this.sceneWidth);
+    for (const id of this.maskQuads.keys()) for (const quad of this.propQuads(id)) setFrontPan(quad, pan, this.sceneWidth);
+  }
+
+  /** The plate (the scene's whole width) shows the view's part of it: in a 640 room all of it. */
+  private placePlate(): void {
+    const plate = this.art?.plate;
+    if (!plate) return;
+    plate.repeat.set(SCREEN_W / this.sceneWidth, 1);
+    plate.offset.set(this.drawnPan() / this.sceneWidth, 0);
   }
 
   /** The sim's region state wins over the polygon's own type (PathBlocks). */
@@ -1791,8 +2232,23 @@ export class Stage {
     const o = world.state.objects[id];
     const def = world.content.objects[id];
     if (!o || !def) return;
+    // (a routed character is drawn as a crew member is, except on a close-up, where it is an ordinary object with its hotspot box)
+    const routed = def.route !== undefined && !def.crew;
+    const asActor = def.crew || (routed && !world.state.onCloseup);
     const here = o.screen === this.screen && o.active && !o.inventory && !(def.crew && world.state.onCloseup);
-    if (def.crew) {
+    if (routed && !asActor) {
+      const actor = this.actors.get(id);
+      if (actor) {
+        this.actors.delete(id);
+        this.retire(actor);
+      }
+    }
+    if (asActor) {
+      if (routed) {
+        // (its capsule is what a click picks, not the room's box for it)
+        const spot = room.hotspots.get(id)?.mesh;
+        if (spot) spot.visible = false;
+      }
       let actor = this.actors.get(id);
       if (!here) {
         if (actor) {
@@ -1803,9 +2259,12 @@ export class Stage {
       }
       if (!actor) {
         const crew = Object.values(world.content.objects).filter(d => d.crew).map(d => d.id);
-        actor = new ActorView(id, CREW_COLORS[Math.max(0, crew.indexOf(id)) % CREW_COLORS.length], this.opts.labels ?? null);
+        actor = new ActorView(id, routed ? ROUTED_COLOR : CREW_COLORS[Math.max(0, crew.indexOf(id)) % CREW_COLORS.length], this.opts.labels ?? null);
+        if (routed) actor.follower = new RouteFollower(o.pos);
         this.actors.set(id, actor);
         this.scene.add(actor.group);
+        actor.setFrontPan(this.drawnPan(), this.sceneWidth);
+        actor.setFront(this.frontMap());
       }
       if (this.arriving.has(id)) actor.dissolve(0);
       actor.setName(o.name);
@@ -1921,6 +2380,7 @@ export class Stage {
 
   private placeSpotLabels(layer: HTMLElement, room: RoomView, w: number, h: number): void {
     const world = this.world;
+    const pan = panOf(room.camera);
     const wanted = new Set<string>();
     if (world && this.opts.hotspotLabels?.() === true) {
       for (const [id, spot] of room.hotspots) {
@@ -1935,7 +2395,8 @@ export class Stage {
         }
         if (el.textContent !== o.name) el.textContent = o.name;
         const [x0, y0, x1, y1] = spot.rect;
-        el.style.cssText = `left:${(x0 / SCREEN_W) * w}px;top:${(y0 / SCREEN_H) * h}px;width:${((x1 - x0) / SCREEN_W) * w}px;height:${((y1 - y0) / SCREEN_H) * h}px`;
+        // (the rectangle is in scene pixels: the view starts at the pan)
+        el.style.cssText = `left:${((x0 - pan) / SCREEN_W) * w}px;top:${(y0 / SCREEN_H) * h}px;width:${((x1 - x0) / SCREEN_W) * w}px;height:${((y1 - y0) / SCREEN_H) * h}px`;
       }
     }
     for (const [id, el] of this.spotLabels) {
@@ -1980,7 +2441,8 @@ export class Stage {
   private cardHidden(a: ActorView, camera: PerspectiveCamera | OrthographicCamera): boolean {
     const masks = this.art?.masks;
     if (!a.card || !masks || masks.length === 0 || !this.artState().on) return false;
-    const toPixel = (v: Vector3) => ({ x: ((v.x + 1) / 2) * 640, y: ((1 - v.y) / 2) * 480 });
+    // (in scene pixels, as the masks' rectangles are)
+    const toPixel = (v: Vector3) => ({ x: ndcToSceneX(camera, v.x), y: ((1 - v.y) / 2) * 480 });
     const feet = toPixel(new Vector3(a.group.position.x, 0, a.group.position.z).project(camera));
     const head = toPixel(new Vector3(a.group.position.x, a.headHeight() * a.group.scale.y, a.group.position.z).project(camera));
     const height = feet.y - head.y;

@@ -75,6 +75,10 @@ export function describeEvent(e: SimEvent): { kind: TraceKind; text: string } | 
       return { kind: 'event', text: `trigger ${e.id} fired: ${e.target}` };
     case 'timerFired':
       return { kind: 'event', text: `${e.object}'s timer fired` };
+    case 'cutsceneStarted':
+      return { kind: 'event', text: `cutscene ${e.id} starts` };
+    case 'cutsceneEnded':
+      return { kind: 'event', text: `cutscene ${e.id} ${e.skipped ? 'skipped' : 'ends'}` };
     case 'missing':
     case 'actionStarted':
     case 'actionEnded':
@@ -87,6 +91,9 @@ export function describeEvent(e: SimEvent): { kind: TraceKind; text: string } | 
     case 'turned':
     case 'faced':
     case 'hurt':
+    case 'cutsceneShow':
+    case 'cutscenePan':
+    case 'cutsceneFade':
       return null;
   }
 }

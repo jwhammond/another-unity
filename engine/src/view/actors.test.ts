@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment happy-dom
-import { Raycaster, Texture, Vector3 } from 'three';
+import { type Material, type Mesh, Raycaster, type Sprite, Texture, type Vector2, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ACTOR_HEIGHT, ActorView, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, CardPlayer, animFor, clockDirection } from './actors';
+import { ACTOR_HEIGHT, ActorView, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, CardPlayer, animFor, clockDirection, strideFrame } from './actors';
 import { animFxSchema } from '../content/schema';
 import type { CardAnim } from './art';
+import { frontState, frontTexture } from './front';
 
 const card = (frames = 1) => ({
   texture: new Texture({ width: 100 * frames, height: 200 } as unknown as HTMLImageElement),
@@ -400,5 +401,115 @@ describe('ActorView with an animated card', () => {
     expect(w1).toBeCloseTo(4 * w4!);
     expect(h1).toBeCloseTo(4 * h4!);
     expect(h4).toBeCloseTo(1.7);
+  });
+});
+
+describe('ActorView.setFront', () => {
+  const front = () => frontTexture({ width: 4, height: 3, rows: new Float32Array(12).fill(300) });
+
+  it('keeps the front test on a new card and its held icon, at the feet\'s row', () => {
+    const a = new ActorView('picard', 0xffffff, null);
+    const t = front();
+    a.setFront(t);
+    a.setFootRow(330);
+    // (the capsule's look is tested too)
+    expect(frontState(a.body)).toEqual({ on: true, row: 330 });
+    const strip = new Texture({ width: 400, height: 680 } as unknown as HTMLImageElement);
+    const player = new CardPlayer({ anims: { 27: anim(2, { cell: [200, 680], hand: [[0.6, 0.4], [0.6, 0.4]] }) } }, () => 0);
+    player.set({ kind: 'stand', dir: 6 });
+    a.setCard({ ...card(1), player, strip: () => strip });
+    expect(frontState(a.card!)).toEqual({ on: true, row: 330 });
+    a.hold(new Texture({ width: 16, height: 16 } as unknown as HTMLImageElement));
+    const held = a.group.getObjectByName('held') as Sprite;
+    expect(frontState(held)).toEqual({ on: true, row: 330.5 });
+    // (the row follows the feet)
+    a.setFootRow(340);
+    expect(frontState(a.card!)!.row).toBe(340);
+    expect(frontState(held)!.row).toBe(340.5);
+    expect(frontState(a.body)!.row).toBe(340);
+    a.setFront(null);
+    expect(frontState(a.body)!.on).toBe(false);
+    expect(frontState(a.card!)!.on).toBe(false);
+    expect(frontState(held)!.on).toBe(false);
+  });
+
+  it('tests a new sparkle just in front of the feet, and leaves everything alone without a front map', () => {
+    const a = new ActorView('picard', 0xffffff, null);
+    a.setCard(card());
+    a.setFootRow(250);
+    const sparkle = new Texture({ width: 232, height: 704 } as unknown as HTMLImageElement);
+    const frame = { index: 0, uv: [0, 0, 1, 1] as [number, number, number, number], anchor: [0.5, 1] as [number, number], cell: [232, 704] as [number, number] };
+    a.sparkle(sparkle, frame);
+    const sprite = a.group.getObjectByName('beam-sparkle') as Sprite;
+    // (never given a map: no test at all)
+    expect(frontState(sprite)).toBeNull();
+    expect(frontState(a.card!)).toBeNull();
+    a.setFront(front());
+    expect(frontState(sprite)).toEqual({ on: true, row: 250.5 });
+    a.clear();
+    a.sparkle(sparkle, frame);
+    expect(frontState(a.group.getObjectByName('beam-sparkle') as Sprite)).toEqual({ on: true, row: 250.5 });
+  });
+
+  it("pans the test of every part with a wide scene's view, a card that comes later among them (Plan 43)", () => {
+    const panOf = (part: Mesh | Sprite) => {
+      const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '', fragmentShader: 'void main() {\n#include <opaque_fragment>\n}' };
+      (part.material as Material).onBeforeCompile(shader as never, undefined as never);
+      return (shader.uniforms.uFrontPan!.value as Vector2).toArray();
+    };
+    const a = new ActorView('picard', 0xffffff, null);
+    a.setFront(front());
+    a.setFrontPan(384, 1024);
+    expect(panOf(a.body)).toEqual([384, 1024]);
+    a.setCard(card());
+    expect(panOf(a.card!)).toEqual([384, 1024]);
+  });
+});
+
+describe('walking by distance', () => {
+  const strip = (frames: number, stride?: number) => ({ url: 'w.webp', frames, cell: [10, 20] as [number, number], anchor: [0.5, 1] as [number, number], delays: Array(frames).fill(100), loop: true, ...(stride ? { stride } : {}) });
+  it('picks a frame a cycle per stride, always one of the strip\'s (Review Focus 5)', () => {
+    expect(strideFrame(0, 1.6, 8)).toBe(0);
+    expect(strideFrame(0.3, 1.6, 8)).toBe(1);
+    expect(strideFrame(1.59, 1.6, 8)).toBe(7);
+    expect(strideFrame(1.6, 1.6, 8)).toBe(0);
+    expect(strideFrame(3.3, 1.6, 8)).toBe(0);
+    const far = strideFrame(123_456.789, 0.01, 8);
+    expect(Number.isInteger(far) && far >= 0 && far < 8).toBe(true);
+  });
+  it('shows the frame the distance says whatever the time, and keeps its place through a turn (Review Focus 1)', () => {
+    let now = 0;
+    const p = new CardPlayer({ anims: { 0: strip(8, 1.6), 3: strip(8, 1.6) } }, () => now);
+    p.set({ kind: 'walk', dir: 0 });
+    p.travel(0.5);
+    // (the clock would say frame 3)
+    now = 5100;
+    expect(p.frame()).toMatchObject({ anim: 0, index: 2 });
+    p.set({ kind: 'walk', dir: 3 });
+    p.travel(0.7);
+    expect(p.frame()).toMatchObject({ anim: 3, index: 3 });
+  });
+  it('steps a run that falls back to the walk by distance too (Review Focus 2)', () => {
+    let now = 0;
+    const p = new CardPlayer({ anims: { 0: strip(8, 1.6) } }, () => now);
+    p.set({ kind: 'run', dir: 0 });
+    p.travel(0.5);
+    now = 50;
+    expect(p.frame()).toMatchObject({ anim: 0, index: 2 });
+  });
+  it('times an animation without a stride by its delays, and a strided one too once the walk is over (Review Focus 3, 4)', () => {
+    let now = 0;
+    const plain = new CardPlayer({ anims: { 0: strip(8) } }, () => now);
+    plain.set({ kind: 'walk', dir: 0 });
+    plain.travel(0.9);
+    now = 250;
+    expect(plain.frame()!.index).toBe(2);
+    now = 0;
+    const strided = new CardPlayer({ anims: { 0: strip(8, 1.6) } }, () => now);
+    strided.set({ kind: 'walk', dir: 0 });
+    strided.travel(0.5);
+    strided.travel(null);
+    now = 350;
+    expect(strided.frame()!.index).toBe(3);
   });
 });

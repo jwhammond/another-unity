@@ -5,13 +5,14 @@ import type { ObjectDef } from '../content/types';
 import { flush } from '../sim/settle';
 import { createInitialState } from '../sim/state';
 import { ALL_READINGS } from '../sim/talk';
+import { readingTime } from '../sim/talkLog';
 import { StopSignal } from '../sim/stop';
 import { World } from '../sim/world';
 import { makeGame, makeWorld } from '../testing/fixture';
 import type { Settings } from '../web/settings';
 import { UiStore } from '../ui/store';
 import { AssetIndex } from './assets';
-import { BrowserPresenter, readingTime, type StagePort } from './browserPresenter';
+import { BrowserPresenter, type StagePort } from './browserPresenter';
 import { ReadingTable } from './readings';
 import { ScreenTextTable } from './screenTexts';
 import { PresentationClock } from './timeline';
@@ -35,7 +36,7 @@ const panel: ObjectDef = { id: 'panel', name: 'Panel', screen: 'room', at: 'pane
 
 function stagePort(calls: string[]): StagePort {
   return {
-    walk: async (actor, _from, to) => { calls.push(`walk ${actor}`); return to; },
+    walk: async (actor, _from, to, _stop, speed) => { calls.push(`walk ${actor}${speed === undefined ? '' : ` at ${speed}`}`); return to; },
     anim: async object => { calls.push(`anim ${object}`); },
     show: async visual => { calls.push(`show ${visual.kind}`); },
     speak: (who, on) => { calls.push(`speak ${who} ${on ? 'on' : 'off'}`); },
@@ -373,12 +374,46 @@ describe('BrowserPresenter', () => {
     expect([hum.done, none.done]).toEqual([true, true]);
   });
 
+  it("stops the sounds it started while a cutscene played, and only those", async () => {
+    const { world, clock, sound, p } = setup();
+    void p.play({ sound: 'tricorder' });
+    world.cutscene = {} as NonNullable<World['cutscene']>;
+    void p.play({ sound: 'hum' });
+    world.cutscene = null;
+    clock.update(0);
+    await flush();
+    p.stopCutsceneSounds();
+    expect(sound.stops).toBe(1);
+    // (once: a sound stopped is forgotten, and one that ended by itself is too)
+    p.stopCutsceneSounds();
+    expect(sound.stops).toBe(1);
+    world.cutscene = {} as NonNullable<World['cutscene']>;
+    void p.play({ sound: 'hum' });
+    await flush();
+    sound.endings[2]();
+    await flush();
+    p.stopCutsceneSounds();
+    expect(sound.stops).toBe(1);
+    // (one still loading when they stop is stopped as it starts)
+    void p.play({ sound: 'hum' });
+    p.stopCutsceneSounds();
+    await flush();
+    expect(sound.stops).toBe(2);
+    // (after the end, a sound is the game's own: the next cutscene's end leaves it playing)
+    world.cutscene = null;
+    void p.play({ sound: 'hum' });
+    await flush();
+    p.stopCutsceneSounds();
+    expect(sound.stops).toBe(2);
+  });
+
   it('hands walks, animations and visuals to the stage', async () => {
     const { p, calls } = setup();
     expect(await p.walk('picard', { x: 0, z: 0 }, { x: 1, z: 0 }, new StopSignal())).toEqual({ x: 1, z: 0 });
     await p.anim('panel', { play: 2 });
     await p.show({ kind: 'phaserShot', from: 'picard', to: 'panel' });
-    expect(calls).toEqual(['walk picard', 'anim panel', 'show phaserShot']);
+    await p.walk('data', { x: 0, z: 0 }, { x: 1, z: 0 }, new StopSignal(), 3);
+    expect(calls).toEqual(['walk picard', 'anim panel', 'show phaserShot', 'walk data at 3']);
   });
 
   it("plays the engine's own sound with each phaser shot and beam, as the original does", async () => {

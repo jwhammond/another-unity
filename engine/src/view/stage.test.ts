@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment happy-dom
-import { BoxGeometry, type Camera, type Material, Mesh, MeshStandardMaterial, Object3D, type Scene, Texture, Vector3, type WebGLRenderer } from 'three';
+import { BoxGeometry, type Camera, type Material, Mesh, MeshStandardMaterial, Object3D, type Scene, Texture, type Vector2, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { PixelMetric, ScreenDef, Vec2 } from '../content/types';
+import type { GameRules, ObjectDef, PixelMetric, ScreenDef, Vec2 } from '../content/types';
 import { StopSignal } from '../sim/stop';
 import type { World } from '../sim/world';
 import { greyboxGlb, type GreyboxRoom } from '../testing/greybox';
-import { makeGame, makeWorld } from '../testing/fixture';
+import { DEEP_SCREEN, makeGame, makeWorld } from '../testing/fixture';
+import { pixelAt, screenPixels } from '../sim/pixels';
+import { frontState, frontTexture } from './front';
+import { cardFrontRow, type FrontMap } from './frontRows';
 import { Projection } from '../content/projection';
 import { WalkFloor } from '../sim/walkFloor';
-import { parseRoom, readRoom, type RoomView } from './room';
-import type { ActorView } from './actors';
+import { panOf, parseRoom, readRoom, type RoomView } from './room';
+import { strideFrame, type ActorView } from './actors';
 import { Stage, type StageOptions } from './stage';
 import type { ArtLoaders, CardArt, MaskUrl } from './art';
 import { LineSegments, Sprite } from 'three';
 import { PresentationClock } from './timeline';
 import { dissolveLevel, DISSOLVE_STEP_MS } from './beam';
 import { muzzleDirection } from './phaserFx';
-import { CREW_POSE } from './crewAnims';
+import { CREW_POSE, CREW_RUN } from './crewAnims';
 
 /** makeGame's room: door (0, 0), panel (10, 0), center (5, 5), and a closed region "bridge". */
 const roomModel: GreyboxRoom = {
@@ -33,9 +36,9 @@ const roomModel: GreyboxRoom = {
 const bytes = (u8: Uint8Array): ArrayBuffer => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-async function setup(opts: { art?: Partial<StageOptions>; url?: (screen: string) => string | undefined; load?: (url: string) => Promise<RoomView>; room?: Partial<ScreenDef> } = {}) {
+async function setup(opts: { art?: Partial<StageOptions>; url?: (screen: string) => string | undefined; load?: (url: string) => Promise<RoomView>; room?: Partial<ScreenDef>; objects?: ObjectDef[] } = {}) {
   const base = makeGame([]);
-  const world = makeWorld([{ id: 'panel', name: 'Panel', screen: 'room', at: 'panel' }], {
+  const world = makeWorld([{ id: 'panel', name: 'Panel', screen: 'room', at: 'panel' }, ...(opts.objects ?? [])], {
     screens: { ...base.screens, room: { ...base.screens.room, ...opts.room } },
   });
   const clock = new PresentationClock();
@@ -75,6 +78,13 @@ function pixelOf(stage: Stage, p: Vector3): { x: number; y: number } {
 
 const actorOf = (stage: Stage, id: string): ActorView => (stage as unknown as { actors: Map<string, ActorView> }).actors.get(id)!;
 
+/** The front test's pan and scene width (front.ts uFrontPan) as an object's material would compile them. */
+function frontPanOf(object: Mesh | Sprite): number[] {
+  const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '', fragmentShader: 'void main() {\n#include <opaque_fragment>\n}' };
+  (object.material as Material).onBeforeCompile(shader as never, undefined as never);
+  return (shader.uniforms.uFrontPan!.value as Vector2).toArray();
+}
+
 function changeScreen(world: World, to: string, entrance: string): void {
   world.state.pendingScreen = { to, entrance };
   world.applyScreenChange();
@@ -86,6 +96,24 @@ const sparkleCard = (): CardArt => {
 };
 
 describe('Stage', () => {
+  it("walks at the game's walking speed", async () => {
+    const { world, stage, clock, attached } = await setup();
+    await attached;
+    (world.content.rules as GameRules).walkSpeed = 1;
+    void stage.walk('picard', { x: 0, z: 0 }, { x: 4, z: 0 }, new StopSignal());
+    await frames(stage, clock, 0.5);
+    expect(stage.actorAt('picard')!.x).toBeCloseTo(0.5, 2);
+  });
+
+  it('walks at a speed of its own when it is given one (a cutscene\'s walk)', async () => {
+    const { world, stage, clock, attached } = await setup();
+    await attached;
+    (world.content.rules as GameRules).walkSpeed = 1;
+    void stage.walk('picard', { x: 0, z: 0 }, { x: 4, z: 0 }, new StopSignal(), 3);
+    await frames(stage, clock, 0.5);
+    expect(stage.actorAt('picard')!.x).toBeCloseTo(1.5, 2);
+  });
+
   it('puts a labelled capsule on each crew member here, where the sim has them', async () => {
     const { stage, labels, attached } = await setup();
     await attached;
@@ -263,6 +291,19 @@ describe('Stage', () => {
     void stage.walk('picard', { x: 0, z: 0 }, { x: 5, z: 5 }, new StopSignal()).then(p => { end = p; });
     await frames(stage, clock, 2);
     expect(end).toBeUndefined();
+  });
+
+  it("doesn't hurry while a cutscene plays: Shift is input, and its walks keep the timeline's pace", async () => {
+    const { world, stage, clock, attached } = await setup();
+    await attached;
+    world.cutscene = {} as NonNullable<World['cutscene']>;
+    stage.hurry = true;
+    let end: Vec2 | undefined;
+    void stage.walk('picard', { x: 0, z: 0 }, { x: 5, z: 5 }, new StopSignal()).then(p => { end = p; });
+    await frames(stage, clock, 2);
+    expect(end).toBeUndefined();
+    world.cutscene = null;
+    stage.hurry = false;
   });
 
   it('stops part way when the sim stops the walk, and says where', async () => {
@@ -585,6 +626,13 @@ describe('Stage', () => {
       const { stage, attached } = await setup({ room: { pixelMetric: top, regions: room.regions } });
       await attached;
       expect(actorOf(stage, 'picard').group.scale.toArray()).toEqual([0.5, 0.5, 0.5]);
+    });
+
+    it('draws an actor up to twice full size where the floor says so', async () => {
+      const big = { ...metric, floor: [{ region: 'deck', points: corners.map(c => ({ ...c, scale: 400 })) }] };
+      const { stage, attached } = await setup({ room: { pixelMetric: big, regions: room.regions } });
+      await attached;
+      expect(actorOf(stage, 'picard').group.scale.toArray()).toEqual([2, 2, 2]);
     });
 
     it("keeps a smaller actor's name tag just over its head", async () => {
@@ -1668,6 +1716,212 @@ describe('Stage', () => {
       });
     });
 
+    describe('the front map (Plan 39)', () => {
+      const card: CardArt = { url: 'picard.png', frames: 1, anchor: [0.5, 1] };
+      // (rows 0 down the left half, 320 down the right: what stands off the floor on the right is tested at the surface behind it)
+      const map: FrontMap = { width: 64, height: 48, rows: new Float32Array(64 * 48).map((_, i) => (i % 64 >= 32 ? 320 : 0)) };
+      const quadOf = (stage: Stage, id: string) => stage.scene.getObjectByName(`mask:${id}`) as Mesh;
+      // (the strip's rect is centred on the left half, the still's on the right: the object has one foot, the still's)
+      const strip = { url: 's0.webp', frames: 1, delays: [100], loop: true, rect: [200, 110, 100, 50] as [number, number, number, number] };
+      const masks: MaskUrl[] = [
+        // (a card on the floor, a cut of the plate, and a card layer above the floor's top row, 211, on the right half)
+        { object: 'crate', url: 'crate.webp', rect: [100, 260, 40, 40], depth: 300, card: true },
+        { object: 'railing', url: 'railing.webp', rect: [200, 260, 80, 40], depth: 300 },
+        { object: 'shelf', url: 'shelf.webp', rect: [400, 120, 40, 30], depth: 150, card: true, anim: 0, strips: { 0: strip } },
+      ];
+      const withFront = async (over: { room?: Partial<ScreenDef>; urls?: Record<string, unknown>; hall?: Record<string, unknown>; map?: FrontMap; load?: () => Promise<RoomView>; objects?: ObjectDef[] } = {}) => {
+        const loaders: ArtLoaders = {
+          texture: async () => new Texture({ width: 40, height: 40 } as unknown as HTMLImageElement),
+          model: async () => new Object3D(),
+          front: async () => frontTexture(over.map ?? map),
+        };
+        const urls = over.urls ?? { plate: 'p.png', front: 'front.png', masks };
+        const s = await setup({
+          room: over.room ?? DEEP_SCREEN,
+          ...(over.load ? { load: over.load } : {}),
+          ...(over.objects ? { objects: over.objects } : {}),
+          art: { art: { room: (id: string) => (id === 'room' ? urls : id === 'hall' ? over.hall : undefined) as never, card: (id: string) => (id === 'picard' ? card : undefined) }, artLoaders: loaders },
+        });
+        await s.attached;
+        await tick();
+        await tick();
+        return s;
+      };
+      const footRow = (world: World, id: string) => pixelAt(screenPixels(world)!, world.obj(id).pos).y;
+
+      it('tests the crew\'s cards and card layers against the front map, never the cuts of the plate', async () => {
+        const { stage, world } = await withFront();
+        expect(stage.artState().front).toBe(true);
+        expect(frontState(actorOf(stage, 'picard').card!)).toEqual({ on: true, row: footRow(world, 'picard') });
+        // (a card on the floor is tested at its own depth row)
+        expect(frontState(quadOf(stage, 'crate'))).toEqual({ on: true, row: 300 });
+        expect(frontState(quadOf(stage, 'railing'))).toBeNull();
+      });
+
+      it("leaves a 640 scene's front test unpanned", async () => {
+        const { stage } = await withFront();
+        expect([frontPanOf(actorOf(stage, 'picard').card!), frontPanOf(quadOf(stage, 'crate'))]).toEqual([[0, 640], [0, 640]]);
+      });
+
+      it('tests a routed character against the front map, as it does the crew (Plan 40)', async () => {
+        const extra: ObjectDef = { id: 'extra', name: 'Extra', screen: 'room', at: 'center', route: { points: [{ x: 200, y: 300 }, { x: 400, y: 300 }], loop: true } };
+        const { stage, world } = await withFront({ objects: [extra] });
+        expect(stage.actorIds()).toContain('extra');
+        // (no card: its capsule is tested, at its feet's row)
+        expect(frontState(actorOf(stage, 'extra').body)).toEqual({ on: true, row: footRow(world, 'extra') });
+      });
+
+      it('tests a card layer off the floor at the surface behind its foot', async () => {
+        const { stage } = await withFront();
+        const want = cardFrontRow(map, 150, { x: 420, y: 150 }, false);
+        expect(want).toBe(320);
+        expect(frontState(quadOf(stage, 'shelf'))).toEqual({ on: true, row: want });
+        expect(frontState(stage.scene.getObjectByName('layer:shelf:0') as Mesh)).toEqual({ on: true, row: want });
+      });
+
+      it('tests every quad of a card mask at the object\'s one foot, however its strips are centred', async () => {
+        const { stage } = await withFront();
+        // (the strip's own foot, on the left half, would have the surface at row 0 behind it: the row would be its depth)
+        expect(cardFrontRow(map, 150, { x: 250, y: 150 }, false)).toBe(150);
+        const layer = stage.scene.getObjectByName('layer:shelf:0') as Mesh;
+        expect(frontState(layer)!.row).toBe(frontState(quadOf(stage, 'shelf'))!.row);
+        expect(frontState(layer)!.row).toBe(320);
+      });
+
+      it('tests a card mask again when the region under its foot opens or closes', async () => {
+        const { stage, world } = await withFront({
+          room: { ...DEEP_SCREEN, regions: { deck: false } },
+          urls: { plate: 'p.png', front: 'front.png', masks: [{ object: 'crate', url: 'crate.webp', rect: [400, 260, 40, 40], depth: 300, card: true }] },
+        });
+        // (with the deck closed it stands off the floor: at the surface behind its foot)
+        expect(frontState(quadOf(stage, 'crate'))).toEqual({ on: true, row: 320 });
+        world.state.regions.room!.deck = true;
+        world.bus.emit({ type: 'regionsChanged', screen: 'room' });
+        expect(frontState(quadOf(stage, 'crate'))).toEqual({ on: true, row: 300 });
+        world.state.regions.room!.deck = false;
+        world.bus.emit({ type: 'regionsChanged', screen: 'room' });
+        expect(frontState(quadOf(stage, 'crate'))).toEqual({ on: true, row: 320 });
+      });
+
+      it('moves the row with a card mask the rules move', async () => {
+        const { stage, world } = await withFront({ urls: { plate: 'p.png', front: 'front.png', masks: [{ object: 'panel', url: 'panel.webp', rect: [100, 260, 40, 40], depth: 300, card: true }] } });
+        expect(frontState(quadOf(stage, 'panel'))).toEqual({ on: true, row: 300 });
+        world.obj('panel').pos = { x: world.obj('panel').pos.x, z: world.obj('panel').pos.z + 0.5 };
+        (stage as unknown as { syncObject(id: string): void }).syncObject('panel');
+        const dy = stage.artState().moved.panel![1];
+        expect(dy).not.toBe(0);
+        expect(frontState(quadOf(stage, 'panel'))).toEqual({ on: true, row: 300 + dy });
+      });
+
+      it('moves the row with the feet as the crew walk', async () => {
+        const { stage, world, clock } = await withFront();
+        const picard = actorOf(stage, 'picard');
+        const before = frontState(picard.card!)!.row;
+        void stage.walk('picard', world.obj('picard').pos, { x: 2, z: 3 }, new StopSignal());
+        await frames(stage, clock, 0.5);
+        const now = pixelAt(screenPixels(world)!, picard.position).y;
+        expect(now).not.toBe(before);
+        expect(frontState(picard.card!)!.row).toBe(now);
+      });
+
+      // (the middle of a pixel of the original's 640x480, where a click lands)
+      const click = (x: number, y: number) => ({ x: ((x + 0.5) / 640) * 2 - 1, y: 1 - ((y + 0.5) / 480) * 2 });
+      /** A front map at the picture's own size with `rows` in the columns x0 to x1 - 1 and nothing in front elsewhere. */
+      const band = (x0: number, x1: number, rows: number): FrontMap => ({ width: 640, height: 480, rows: new Float32Array(640 * 480).map((_, i) => (i % 640 >= x0 && i % 640 < x1 ? rows : 0)) });
+      const rectModel = (object: string) => parseRoom(bytes(greyboxGlb({ ...roomModel, hotspots: [{ object, at: { x: 10, z: 0 }, width: 1, height: 1.5, depth: 0.05, rect: [300, 40, 340, 70] }] })));
+
+      it('lets a click on a crew member\'s hidden pixels through to the floor behind', async () => {
+        const noFront = await withFront({ urls: { plate: 'p.png', masks: [] } });
+        const body = actorOf(noFront.stage, 'picard').body.getWorldPosition(new Vector3());
+        const px = Math.floor(pixelOf(noFront.stage, body).x);
+        const py = Math.floor(pixelOf(noFront.stage, body).y);
+        const feet = footRow(noFront.world, 'picard');
+        expect(noFront.stage.pick(click(px, py))).toEqual({ kind: 'object', id: 'picard' });
+        const hidden = await withFront({ map: band(px - 5, px + 5, feet + 3) });
+        expect(hidden.stage.pick(click(px, py))?.kind).toBe('floor');
+        expect(hidden.stage.hover(click(px, py))).toBeNull();
+        // (the test is at the clicked pixel: beside the band the figure shows and is picked)
+        expect(hidden.stage.pick(click(px + 5, py))).toEqual({ kind: 'object', id: 'picard' });
+        // (rows within the tolerance of the feet hide nothing)
+        const level = await withFront({ map: band(px - 5, px + 5, feet + 2) });
+        expect(level.stage.pick(click(px, py))).toEqual({ kind: 'object', id: 'picard' });
+      });
+
+      it('tests a walking crew member at the row it is drawn on, not where the walk started', async () => {
+        const rows = new Float32Array(640 * 480);
+        const { stage, world, clock } = await withFront({ map: { width: 640, height: 480, rows } });
+        const picard = actorOf(stage, 'picard');
+        void stage.walk('picard', world.obj('picard').pos, { x: 2, z: 3 }, new StopSignal());
+        await frames(stage, clock, 0.5);
+        const start = footRow(world, 'picard');
+        const drawn = frontState(picard.body)!.row;
+        expect(drawn).toBeGreaterThan(start + 2);
+        const body = picard.body.getWorldPosition(new Vector3());
+        const at = click(Math.floor(pixelOf(stage, body).x), Math.floor(pixelOf(stage, body).y));
+        // (in front of where the walk started, level with the drawn feet)
+        rows.fill(drawn);
+        expect(stage.pick(at)).toEqual({ kind: 'object', id: 'picard' });
+        rows.fill(drawn + 3);
+        expect(stage.pick(at)?.kind).toBe('floor');
+      });
+
+      it('never hides a hotspot that is part of the plate, whatever the rows of the wall it is on', async () => {
+        const model = await rectModel('panel');
+        // (with no mask of its own, and with one cut from the plate)
+        for (const masks of [[], [{ object: 'panel', url: 'panel.webp', rect: [300, 40, 40, 30], depth: 70 }]]) {
+          const { stage } = await withFront({ urls: { plate: 'p.png', front: 'front.png', masks }, map: band(0, 640, 250), load: async () => model });
+          expect(stage.artState().front).toBe(true);
+          expect(stage.pick(click(320, 55))).toEqual({ kind: 'object', id: 'panel' });
+        }
+      });
+
+      it('lets a click through a card layer\'s hidden pixels', async () => {
+        const model = await rectModel('panel');
+        const urls = { plate: 'p.png', front: 'front.png', masks: [{ object: 'panel', url: 'panel.webp', rect: [300, 40, 40, 30], depth: 150, card: true }] };
+        // (the floor's top row is 211, so the card stands on its depth row of 150 or on the surface behind its foot, at x 320)
+        const { stage } = await withFront({ urls, map: band(300, 310, 250), load: async () => model });
+        expect(frontState(quadOf(stage, 'panel'))).toEqual({ on: true, row: 150 });
+        expect(stage.pick(click(305, 55))?.kind).not.toBe('object');
+        expect(stage.pick(click(320, 55))).toEqual({ kind: 'object', id: 'panel' });
+        stage.setDebug({ art: false });
+        expect(stage.pick(click(305, 55))).toEqual({ kind: 'object', id: 'panel' });
+      });
+
+      it('turns the test off in a room without a front map, on a flat screen, and with the art off', async () => {
+        const { stage } = await withFront();
+        const picard = actorOf(stage, 'picard');
+        stage.setDebug({ art: false });
+        expect(stage.artState().front).toBe(false);
+        expect(frontState(picard.body)!.on).toBe(false);
+        stage.setDebug({ art: true });
+        await tick();
+        expect(stage.artState().front).toBe(true);
+        expect(frontState(picard.card!)!.on).toBe(true);
+        // (a flat screen ignores its front map)
+        const flat: PixelMetric = { kind: 'flat', slope: 0, horizonY: 0, meanScale: 200, topY: 0, metersPerPixel: 0.0125, floor: [{ region: 'deck', points: [{ x: 0, y: 0, scale: 200 }, { x: 639, y: 0, scale: 200 }, { x: 639, y: 479, scale: 200 }, { x: 0, y: 479, scale: 200 }] }] };
+        const closeup = await withFront({ room: { pixelMetric: flat, regions: { deck: true } } });
+        expect(closeup.stage.artState().on).toBe(true);
+        expect(closeup.stage.artState().front).toBe(false);
+        expect(frontState(actorOf(closeup.stage, 'picard').card!)?.on ?? false).toBe(false);
+        expect(frontState(quadOf(closeup.stage, 'crate'))?.on ?? false).toBe(false);
+        // (a room whose art has no front map)
+        const { stage: s2, world } = await withFront({ hall: { plate: 'h.png' } });
+        changeScreen(world, 'hall', 'entry');
+        await s2.ready;
+        await tick();
+        await tick();
+        expect(s2.artState()).toMatchObject({ screen: 'hall', on: true, front: false });
+        expect(frontState(actorOf(s2, 'picard').card!)?.on ?? false).toBe(false);
+      });
+
+      it('counts the art as off, front map and all, in a room with neither a plate nor a model', async () => {
+        const { stage } = await withFront({ urls: { front: 'front.png', masks } });
+        expect(stage.artState()).toMatchObject({ on: false, plate: false, model: false, masks: [], front: false });
+        expect(frontState(actorOf(stage, 'picard').body)?.on ?? false).toBe(false);
+        expect(stage.scene.background).not.toBeInstanceOf(Texture);
+      });
+    });
+
     describe('cards and glTF', () => {
       const metricFor = (scale: number): PixelMetric => ({
         kind: 'flat', slope: 0, horizonY: 0, meanScale: 200, topY: 0, metersPerPixel: 0.0125,
@@ -2045,6 +2299,42 @@ describe('Stage', () => {
           void world;
         });
 
+        it('steps a strided walking card by the distance walked, and starts a new walk at the start of its cycle (Review Focus 4)', async () => {
+          // (walk 3, to the right, is 8 frames that cover 1.6 m)
+          const strided = (): CardArt => {
+            const c = animated();
+            c.anims![3] = { url: 'walk3.webp', frames: 8, cell: [200, 680], anchor: [0.5, 0.9], delays: Array.from({ length: 8 }, () => 100), loop: true, stride: 1.6 };
+            return c;
+          };
+          const { art: a } = art({ texture: async url => { const t = new Texture({ width: 1600, height: 680 } as unknown as HTMLImageElement); strips.set(url, t); return t; } });
+          const art2 = { ...a, art: { ...a.art, card: (id: string) => (id === 'picard' ? strided() : undefined) } };
+          const { stage, clock, attached } = await setup({ art: art2 });
+          await attached;
+          await tick();
+          await frames(stage, clock, 0.2);
+          const picard = actorOf(stage, 'picard');
+          // (2 m/s for 0.2 s: 0.4 m)
+          let stop = new StopSignal();
+          void stage.walk('picard', { x: 0, z: 0 }, { x: 4, z: 0 }, stop);
+          await frames(stage, clock, 0.2);
+          // (frame 2 by distance; the clock would say 1, as the walk's first frame is drawn 0 ms into it)
+          expect(picard.player!.frame()).toMatchObject({ anim: 3, index: strideFrame(0.4, 1.6, 8) });
+          // (a new walk counts from its own start: 0.2 m in its first frame, whatever the clock says)
+          stop.stop();
+          await tick();
+          stop = new StopSignal();
+          void stage.walk('picard', stage.actorAt('picard')!, { x: 4, z: 0 }, stop);
+          await frames(stage, clock, 0.1);
+          expect(picard.player!.frame()).toMatchObject({ anim: 3, index: strideFrame(0.2, 1.6, 8) });
+          // (hurrying, the card has no run and walks: 2.5 times as far in the frame, its feet keeping pace)
+          stop.stop();
+          await tick();
+          stage.hurry = true;
+          void stage.walk('picard', stage.actorAt('picard')!, { x: 4, z: 0 }, new StopSignal());
+          await frames(stage, clock, 0.1);
+          expect(picard.player!.frame()).toMatchObject({ anim: 3, index: strideFrame(0.5, 1.6, 8) });
+        });
+
         it("say() on a crew member plays their talk anim and returns to idle at the line's end", async () => {
           const { stage, clock } = await open();
           const picard = actorOf(stage, 'picard');
@@ -2136,5 +2426,878 @@ describe('Stage', () => {
         expect(model.visible).toBe(false);
       });
     });
+  });
+});
+
+describe('routed characters', () => {
+  const extra: ObjectDef = { id: 'extra', name: 'Extra', screen: 'room', at: 'center', route: { points: [{ x: 200, y: 300, wait: 3, anim: 'scan', face: 3 }, { x: 400, y: 300 }], loop: true } };
+  const textures: ArtLoaders = {
+    texture: async () => new Texture({ width: 232, height: 704 } as unknown as HTMLImageElement),
+    model: async () => new Object3D(),
+  };
+  /** A card with the walks (0-11), the stands (24-29), the runs and the scan from each stand, each a one-row strip. */
+  const walkingCard: CardArt = (() => {
+    const a = (url: string, loop: boolean) => ({ url, frames: 4, cell: [232, 704] as [number, number], anchor: [0.5, 1] as [number, number], delays: [100, 100, 100, 100], loop });
+    const anims: NonNullable<CardArt['anims']> = {};
+    for (let i = 0; i < 12; i++) anims[i] = a(`walk${i}.webp`, true);
+    for (let i = 0; i < 6; i++) anims[24 + i] = a(`stand${i}.webp`, false);
+    for (let i = 0; i < 12; i++) anims[CREW_RUN + i] = a(`run${i}.webp`, true);
+    for (let i = 0; i < 6; i++) anims[CREW_POSE.scan + i] = a(`scan${i}.webp`, false);
+    return { url: 'extra.webp', frames: 1, anchor: [0.5, 1], anims };
+  })();
+
+  const spotModel = (rect?: [number, number, number, number]) =>
+    parseRoom(bytes(greyboxGlb({ ...roomModel, hotspots: [...roomModel.hotspots, { object: 'extra', at: { x: 5, z: 5 }, width: 1, height: 1.5, depth: 0.5, ...(rect ? { rect } : {}) }] })));
+
+  it('stands a routed object on the stage as an actor where the sim has it, its hotspot box hidden', async () => {
+    const withSpot = await spotModel([600, 400, 630, 470]);
+    const { world, stage, clock, attached } = await setup({ objects: [extra], load: async () => withSpot });
+    await attached;
+    expect(stage.actorIds()).toContain('extra');
+    expect(stage.room!.hotspots.get('extra')!.mesh.visible).toBe(false);
+    world.obj('extra').pos = { x: 2, z: 1 };
+    await frames(stage, clock, 0.1);
+    expect(stage.actorAt('extra')).toEqual({ x: 2, z: 1 });
+    // (the capsule is what a click picks)
+    expect(stage.pick(ndcOf(stage, new Vector3(2, 0.9, 1)))).toEqual({ kind: 'object', id: 'extra' });
+    // (where it is drawn is its actor, not its hidden rectangle)
+    const want = pixelOf(stage, new Vector3(2, 0.9, 1));
+    const at = stage.screenPoint('extra', 640, 480)!;
+    expect(at.x).toBeCloseTo(want.x, 3);
+    expect(at.y).toBeCloseTo(want.y, 3);
+  });
+
+  it('glides between the sim\'s ticks: a frame is drawn part way along the last tick\'s step, by the loop\'s alpha', async () => {
+    const { world, stage, clock, attached } = await setup({ objects: [extra] });
+    await attached;
+    world.obj('extra').pos = { x: 2, z: 1 };
+    await frames(stage, clock, 0.1);
+    world.state.tick++;
+    world.obj('extra').pos = { x: 2.1, z: 1 };
+    stage.frame(0.004, 0.25);
+    expect(stage.actorAt('extra')!.x).toBeCloseTo(2.025, 9);
+    stage.frame(0.008, 0.75);
+    expect(stage.actorAt('extra')!.x).toBeCloseTo(2.075, 9);
+    // (without an alpha, as the tests draw, it is where the sim has it)
+    stage.frame(0.004);
+    expect(stage.actorAt('extra')).toEqual({ x: 2.1, z: 1 });
+  });
+
+  it('steps a strided walking card by the ground its route has moved it since it set off', async () => {
+    const strided: CardArt = { ...walkingCard, anims: Object.fromEntries(Object.entries(walkingCard.anims!).map(([k, v]) => [k, Number(k) < 12 ? { ...v, stride: 0.4 } : v])) };
+    const { world, stage, clock, attached } = await setup({ objects: [extra], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? strided : undefined) }, artLoaders: textures } });
+    await attached;
+    await tick();
+    world.obj('extra').pos = { x: 5, z: 5 };
+    await frames(stage, clock, 0.3);
+    const a = actorOf(stage, 'extra');
+    world.state.routes = { extra: { at: 1, ticks: 10 } };
+    // (0.05 m a frame for three frames: 0.15 m, frame 1 of the 4 that cover 0.4 m, where the clock would say 2)
+    for (let i = 1; i <= 3; i++) {
+      world.obj('extra').pos = { x: 5 - i * 0.05, z: 5 };
+      await frames(stage, clock, 0.1);
+    }
+    expect(a.walkingCard).toBe(true);
+    expect(a.player!.frame()!.anim).toBeLessThan(12);
+    expect(a.player!.frame()!.index).toBe(strideFrame(0.15, 0.4, 4));
+  });
+
+  it('runs a scripted walk while hurrying, but walks it while a cutscene plays (Shift is input)', async () => {
+    const { world, stage, clock, attached } = await setup({ objects: [extra], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? walkingCard : undefined) }, artLoaders: textures } });
+    await attached;
+    await tick();
+    await frames(stage, clock, 0.2);
+    const a = actorOf(stage, 'extra');
+    stage.hurry = true;
+    void stage.walk('extra', { x: 5, z: 5 }, { x: -5, z: 5 }, new StopSignal());
+    await frames(stage, clock, 0.2);
+    expect(a.player!.playing()).toBeGreaterThan(CREW_RUN);
+    world.cutscene = {} as NonNullable<World['cutscene']>;
+    await frames(stage, clock, 0.2);
+    expect(a.player!.playing()).toBeLessThanOrEqual(12);
+    world.cutscene = null;
+    stage.hurry = false;
+  });
+
+  it('walks its card while the sim moves it, and plays its point\'s pose facing its clock once it waits there', async () => {
+    const { world, stage, clock, attached } = await setup({ objects: [extra], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? walkingCard : undefined) }, artLoaders: textures } });
+    await attached;
+    await tick();
+    await frames(stage, clock, 0.2);
+    const a = actorOf(stage, 'extra');
+    expect(a.player).not.toBeNull();
+    world.state.routes = { extra: { at: 1, ticks: 10 } };
+    for (let i = 1; i <= 6; i++) {
+      world.obj('extra').pos = { x: 5 - i * 0.05, z: 5 };
+      await frames(stage, clock, 0.1);
+    }
+    expect(a.walkingCard).toBe(true);
+    expect(a.routePosed).toBeNull();
+    // (the player hurrying doesn't hurry it: it walks at its route's pace)
+    stage.hurry = true;
+    world.obj('extra').pos = { x: 4.65, z: 5 };
+    await frames(stage, clock, 0.1);
+    expect(a.player!.playing()).toBeLessThan(12);
+    stage.hurry = false;
+    world.state.routes = { extra: { at: 0, ticks: 1 } };
+    await frames(stage, clock, 0.3);
+    expect(a.walkingCard).toBe(false);
+    expect(a.lastDir).toBe(3);
+    expect(a.routePosed).toBe(0);
+    expect(a.player!.playing()).toBe(CREW_POSE.scan + 1);
+  });
+
+  it('plays its pose once its card comes, when it stopped at its point before the card had loaded', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const gated: ArtLoaders = {
+      texture: async url => {
+        if (url === 'extra.webp') await gate;
+        return new Texture({ width: 232, height: 704 } as unknown as HTMLImageElement);
+      },
+      model: async () => new Object3D(),
+    };
+    const { world, stage, clock, attached } = await setup({ objects: [extra], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? walkingCard : undefined) }, artLoaders: gated } });
+    await attached;
+    world.state.routes = { extra: { at: 0, ticks: 1 } };
+    await frames(stage, clock, 0.2);
+    const a = actorOf(stage, 'extra');
+    expect(a.player).toBeNull();
+    release();
+    await tick();
+    await frames(stage, clock, 0.2);
+    expect(a.player).not.toBeNull();
+    expect(a.player!.playing()).toBe(CREW_POSE.scan + 1);
+  });
+
+  describe('sitting at a point', () => {
+    const sitter: ObjectDef = { ...extra, route: { points: [{ x: 200, y: 300, wait: 3, anim: 'seated', face: 3 }, { x: 400, y: 300 }], loop: true } };
+    /** The walking card, sitting too: seated holds, and the stand-up takes 400 ms and ends in the stand it faces. */
+    const sittingCard: CardArt = (() => {
+      const anims: NonNullable<CardArt['anims']> = { ...walkingCard.anims };
+      const a = (url: string, loop: boolean, next?: number) => ({ url, frames: 4, cell: [232, 704] as [number, number], anchor: [0.5, 1] as [number, number], delays: [100, 100, 100, 100], loop, ...(next === undefined ? {} : { next }) });
+      for (let i = 0; i < 6; i++) {
+        anims[CREW_POSE.seated + i] = a(`seated${i}.webp`, true);
+        anims[CREW_POSE.situp + i] = a(`situp${i}.webp`, false, 24 + i);
+      }
+      return { ...walkingCard, anims };
+    })();
+    /** Ticks a 3 s wait lasts (60 a second), and the 400 ms stand-up takes. */
+    const WAIT = 180, RISE = 24;
+
+    async function seated() {
+      const s = await setup({ objects: [sitter], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? sittingCard : undefined) }, artLoaders: textures } });
+      await s.attached;
+      await tick();
+      s.world.state.routes = { extra: { at: 0, ticks: 1 } };
+      await frames(s.stage, s.clock, 0.3);
+      const a = actorOf(s.stage, 'extra');
+      expect(a.player!.playing()).toBe(CREW_POSE.seated + 1);
+      return { ...s, a };
+    }
+
+    it('stands up before its wait ends, so it is up as it walks on', async () => {
+      const { world, stage, clock, a } = await seated();
+      world.state.routes = { extra: { at: 0, ticks: WAIT - RISE - 6 } };
+      await frames(stage, clock, 0.1);
+      expect(a.player!.playing()).toBe(CREW_POSE.seated + 1);
+      // (the stand-up's 400 ms before the wait ends)
+      world.state.routes = { extra: { at: 0, ticks: WAIT - RISE } };
+      await frames(stage, clock, 0.1);
+      expect(a.player!.playing()).toBe(CREW_POSE.situp + 1);
+      await frames(stage, clock, 0.4);
+      expect(a.player!.playing()).toBe(24 + 1);
+      world.state.routes = { extra: { at: 0, ticks: WAIT + 6 } };
+      world.obj('extra').pos = { x: 5.05, z: 5 };
+      await frames(stage, clock, 0.1);
+      expect(a.walkingCard).toBe(true);
+      expect(a.player!.playing()).toBeLessThan(12);
+    });
+
+    it('holds its walk until it is up when it moves on before it could stand', async () => {
+      const { world, stage, clock, a } = await seated();
+      // (a wait shorter than the stand-up: the sim walks it on while it still sits)
+      world.state.routes = { extra: { at: 0, ticks: WAIT + 6 } };
+      world.obj('extra').pos = { x: 5.05, z: 5 };
+      await frames(stage, clock, 0.1);
+      expect(a.player!.playing()).toBe(CREW_POSE.situp + 1);
+      expect(a.walkingCard).toBe(false);
+      // (the sim has it where it is: the view doesn't hold it back)
+      expect(stage.actorAt('extra')).toEqual({ x: 5.05, z: 5 });
+      for (let i = 2; i <= 5; i++) {
+        world.obj('extra').pos = { x: 5 + i * 0.05, z: 5 };
+        await frames(stage, clock, 0.1);
+      }
+      expect(a.walkingCard).toBe(true);
+      expect(a.player!.playing()).toBeLessThan(12);
+    });
+
+    it('starts a strided walk at the start of its cycle once it is up, whatever ground it covered getting up', async () => {
+      const strided: CardArt = { ...sittingCard, anims: Object.fromEntries(Object.entries(sittingCard.anims!).map(([k, v]) => [k, Number(k) < 12 ? { ...v, stride: 0.4 } : v])) };
+      const { world, stage, clock, attached } = await setup({ objects: [sitter], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? strided : undefined) }, artLoaders: textures } });
+      await attached;
+      await tick();
+      world.state.routes = { extra: { at: 0, ticks: 1 } };
+      await frames(stage, clock, 0.3);
+      const a = actorOf(stage, 'extra');
+      world.state.routes = { extra: { at: 0, ticks: WAIT + 6 } };
+      // (0.05 m a frame, about 0.2 m of it while it stands up)
+      for (let i = 1; i <= 10 && !a.walkingCard; i++) {
+        world.obj('extra').pos = { x: 5 + i * 0.05, z: 5 };
+        await frames(stage, clock, 0.1);
+      }
+      expect(a.walkingCard).toBe(true);
+      expect(a.player!.frame()!.index).toBe(strideFrame(0.05, 0.4, 4));
+    });
+
+    it('stays sitting at the end of a route that stops there', async () => {
+      const end: ObjectDef = { ...sitter, route: { points: [{ x: 400, y: 300 }, { x: 200, y: 300, anim: 'seated', face: 3 }], loop: false } };
+      const { world, stage, clock, attached } = await setup({ objects: [end], art: { art: { room: () => ({ plate: 'p.png' }), card: id => (id === 'extra' ? sittingCard : undefined) }, artLoaders: textures } });
+      await attached;
+      await tick();
+      world.state.routes = { extra: { at: 1, ticks: 0 } };
+      await frames(stage, clock, 1);
+      expect(actorOf(stage, 'extra').player!.playing()).toBe(CREW_POSE.seated + 1);
+    });
+  });
+
+  it('keeps up with a walk a script gives it, so it steps on from where the walk ended', async () => {
+    const { stage, clock, attached } = await setup({ objects: [extra] });
+    await attached;
+    const a = actorOf(stage, 'extra');
+    void stage.walk('extra', { x: 5, z: 5 }, { x: 3, z: 5 }, new StopSignal());
+    await frames(stage, clock, 0.3);
+    expect(a.walker).not.toBeNull();
+    expect(a.follower!.position).toEqual(a.position);
+  });
+
+  it('is an ordinary object with its hotspot box on a close-up, not an actor', async () => {
+    const withSpot = await spotModel();
+    const { world, stage, attached } = await setup({ objects: [extra], load: async () => withSpot });
+    await attached;
+    expect(stage.actorIds()).toContain('extra');
+    world.state.onCloseup = true;
+    world.bus.emit({ type: 'objectChanged', id: 'extra' });
+    expect(stage.actorIds()).not.toContain('extra');
+    expect(stage.room!.hotspots.get('extra')!.mesh.visible).toBe(true);
+    expect(stage.pick(ndcOf(stage, new Vector3(5, 0.75, 5)))).toEqual({ kind: 'object', id: 'extra' });
+  });
+});
+
+describe('a wide scene (Plan 43)', () => {
+  // (1024 columns, the camera down the middle one: a level camera 3.2 m up, its horizon on row 100. The crew come in at west (column 100) or
+  // east (950), on row 250; the panel's rectangle is near the right edge, below them on the screen)
+  const WIDE: PixelMetric = {
+    kind: 'perspective', slope: 1, horizonY: 100, meanScale: 235, topY: 200, metersPerPixel: 0.0125, centerX: 512,
+    floor: [{ region: 'deck', points: [{ x: 0, y: 200, scale: 100 }, { x: 1023, y: 200, scale: 100 }, { x: 1023, y: 470, scale: 370 }, { x: 0, y: 470, scale: 370 }] }],
+  };
+  const fit = new Projection(WIDE);
+  const west = fit.toWorld(100, 250);
+  const east = fit.toWorld(950, 250);
+  const panelAt = fit.toWorld(930, 380);
+  const model: GreyboxRoom = {
+    regions: [{ name: 'deck', walkable: true, points: [fit.toWorld(0, 200), fit.toWorld(1023, 200), fit.toWorld(1023, 470), fit.toWorld(0, 470)] }],
+    markers: { west, east },
+    hotspots: [{ object: 'w.s.panel', at: panelAt, width: 1, height: 1.5, depth: 0.5, rect: [900, 300, 960, 380] }],
+    // (row 399 is z 0: the camera stands over the ground the focal length times that row's metres per pixel behind it)
+    camera: { position: [0, 3.2, (554 * 3.2) / 299], yfov: 0.8181, horizonY: 100 },
+  };
+  const plateArt = (masks: MaskUrl[] = [], card?: CardArt, front?: FrontMap): Partial<StageOptions> => ({
+    art: { room: s => (s === 'room' ? { plate: 'p.png', masks, ...(front ? { front: 'front.png' } : {}) } : undefined), card: id => (id === 'picard' ? card : undefined) },
+    artLoaders: {
+      texture: async () => new Texture({ width: 640, height: 480 } as unknown as HTMLImageElement), model: async () => new Object3D(), alpha: (_t, w, h) => new Uint8Array(w * h).fill(255),
+      ...(front ? { front: async () => frontTexture(front) } : {}),
+    },
+  });
+
+  async function wideStage(opts: { entrance: 'west' | 'east'; plate?: boolean; art?: Partial<StageOptions>; noModel?: boolean }) {
+    const base = makeGame([]);
+    const room: ScreenDef = { id: 'room', width: 1024, pixelMetric: WIDE, markers: { west, east }, regions: { deck: true } };
+    const world = makeWorld([{ id: 'w.s.panel', name: 'Panel', screen: 'room', pos: panelAt }], {
+      screens: { ...base.screens, room }, start: { ...base.start, entrance: opts.entrance },
+    });
+    const view = await parseRoom(bytes(greyboxGlb(model)));
+    const stage = new Stage({
+      roomUrl: s => (s === 'room' && !opts.noModel ? 'room.glb' : undefined), load: async () => view, clock: new PresentationClock(),
+      labels: document.createElement('div'), hotspotLabels: () => true, ...(opts.plate ? plateArt() : {}), ...opts.art,
+    });
+    await stage.attach(world);
+    await stage.artDone;
+    return { stage, world };
+  }
+  /** A pixel of the 640x480 view as normalised device coordinates. */
+  const ndcOfView = (x: number, y: number) => ({ x: (x / 640) * 2 - 1, y: 1 - (y / 480) * 2 });
+  /** The leader stands at an entry, as the sim puts it there. */
+  function walkLeaderTo(world: World, entry: 'west' | 'east'): void {
+    const id = world.state.currentActor;
+    world.obj(id).pos = { ...(entry === 'west' ? west : east) };
+    world.bus.emit({ type: 'objectChanged', id });
+  }
+  /** Where a hotspot's name box starts, in CSS pixels across a label layer `width` wide. */
+  function labelLeft(stage: Stage, id: string, width: number): number {
+    const labels = (stage as unknown as { opts: StageOptions }).opts.labels!;
+    Object.defineProperty(labels, 'clientWidth', { value: width, configurable: true });
+    Object.defineProperty(labels, 'clientHeight', { value: (width * 3) / 4, configurable: true });
+    stage.frame(0);
+    return parseFloat((stage as unknown as { spotLabels: Map<string, HTMLElement> }).spotLabels.get(id)!.style.left);
+  }
+  const plateTexture = (stage: Stage) => stage.scene.background as Texture;
+  const run = (stage: Stage, seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 30); i++) stage.frame(1 / 30);
+  };
+
+  it('follows the leader across a wide scene and picks by scene pixels', async () => {
+    const { stage, world } = await wideStage({ entrance: 'west' });
+    expect(stage.artState().pan).toBe(0);
+    walkLeaderTo(world, 'east'); for (let i = 0; i < 120; i++) stage.frame(1 / 30);
+    expect(stage.artState().pan).toBe(384);
+    expect(stage.pick(ndcOfView(930 - 384, 340))).toEqual({ kind: 'object', id: 'w.s.panel' });   // Review Focus 1
+    expect(labelLeft(stage, 'w.s.panel', 640)).toBeCloseTo(900 - 384, 0);
+    expect(stage.screenPoint('w.s.panel', 640, 480)!.x).toBeCloseTo(930 - 384, 0);
+    // (the camera's view is where the stage says, and the part of the scene off the view's left is not picked)
+    expect(panOf(stage.room!.camera)).toBe(384);
+    expect(stage.pick(ndcOfView(930, 340))).not.toEqual({ kind: 'object', id: 'w.s.panel' });
+  });
+
+  it('starts a wide scene with the leader in view', async () => {   // Review Focus 2
+    const { stage } = await wideStage({ entrance: 'east' });
+    expect(stage.artState().pan).toBe(384);
+  });
+
+  it('draws the plate window the view shows', async () => {
+    const { stage } = await wideStage({ entrance: 'east', plate: true });
+    expect([plateTexture(stage).repeat.x, plateTexture(stage).offset.x]).toEqual([640 / 1024, 384 / 1024]);
+  });
+
+  it('never pans a 640 scene, and draws its plate whole', async () => {
+    const { stage, world, attached } = await setup({ art: plateArt() });
+    await attached;
+    await stage.artDone;
+    const camera = stage.room!.camera;
+    const matrix = [...camera.projectionMatrix.elements];
+    world.obj('picard').pos = { x: 10, z: 0 };
+    world.bus.emit({ type: 'objectChanged', id: 'picard' });
+    run(stage, 2);
+    expect(stage.artState().pan).toBe(0);
+    expect(camera.projectionMatrix.elements).toEqual(matrix);
+    const plate = plateTexture(stage);
+    expect([plate.repeat.x, plate.repeat.y, plate.offset.x, plate.offset.y]).toEqual([1, 1, 0, 0]);
+  });
+
+  it("ignores a flat screen's width: a click scene is 640 wide", async () => {
+    const flat: PixelMetric = { kind: 'flat', slope: 0, horizonY: 0, meanScale: 200, topY: 0, metersPerPixel: 0.0125, floor: [] };
+    const { stage, world, attached } = await setup({ room: { width: 1024, pixelMetric: flat } });
+    await attached;
+    const matrix = [...stage.room!.camera.projectionMatrix.elements];
+    world.obj('picard').pos = { x: 10, z: 0 };
+    world.bus.emit({ type: 'objectChanged', id: 'picard' });
+    run(stage, 2);
+    expect(stage.artState().pan).toBe(0);
+    expect(stage.room!.camera.projectionMatrix.elements).toEqual(matrix);
+  });
+
+  it('holds a pan while asked, then follows the leader again', async () => {
+    const { stage } = await wideStage({ entrance: 'east' });
+    stage.holdPan(100);
+    run(stage, 1 / 30);
+    // (eased, not jumped)
+    expect(stage.artState().pan).toBeLessThan(384);
+    expect(stage.artState().pan).toBeGreaterThan(100);
+    run(stage, 4);
+    expect(stage.artState().pan).toBe(100);
+    stage.holdPan(null);
+    run(stage, 4);
+    expect(stage.artState().pan).toBe(384);
+  });
+
+  it('glides a held pan over the seconds given, easing in and out from where the view is', async () => {
+    const { stage } = await wideStage({ entrance: 'west' });
+    stage.holdPan(300, 1);
+    run(stage, 0.2);
+    // (smoothstep: 3t² − 2t³ of the way at t = 0.2, drawn at a whole pixel)
+    expect(stage.artState().pan).toBe(Math.round(300 * 0.104));
+    run(stage, 0.3);
+    expect(Math.abs(stage.artState().pan - 150)).toBeLessThanOrEqual(1);
+    run(stage, 0.5);
+    expect(stage.artState().pan).toBe(300);
+    run(stage, 1);
+    expect(stage.artState().pan).toBe(300);
+  });
+
+  it('lands a hold of no seconds at once, within the scene, and keeps it through screen changes until let go', async () => {
+    const { stage, world } = await wideStage({ entrance: 'east' });
+    stage.holdPan(50, 0);
+    expect(stage.artState().pan).toBe(50);
+    expect(panOf(stage.room!.camera)).toBe(50);
+    stage.holdPan(5000, 0);
+    expect(stage.artState().pan).toBe(384);
+    stage.holdPan(120, 0);
+    changeScreen(world, 'hall', 'entry');
+    await stage.ready;
+    // (a 640 room never pans)
+    expect(stage.artState().pan).toBe(0);
+    changeScreen(world, 'room', 'east');
+    await stage.ready;
+    // (back in the wide room with the leader at its east end: the hold, not the leader, says where the view is)
+    expect(stage.artState().pan).toBe(120);
+    run(stage, 2);
+    expect(stage.artState().pan).toBe(120);
+    stage.holdPan(null);
+    run(stage, 4);
+    expect(stage.artState().pan).toBe(384);
+  });
+
+  it('follows the leader as it is drawn walking, not only once the sim has it there', async () => {
+    const { stage, world } = await wideStage({ entrance: 'west' });
+    void stage.walk('picard', west, east, new StopSignal());
+    await tick();
+    const column = () => pixelAt(fit, stage.actorAt('picard')!).x;
+    for (let i = 0; i < 600 && column() < 700; i++) stage.frame(1 / 30);
+    expect(column()).toBeGreaterThanOrEqual(700);
+    expect(world.obj('picard').pos).toEqual(west);
+    expect(stage.artState().pan).toBeGreaterThan(0);
+  });
+
+  it("hides a name tag behind a mask by the scene's pixels, not the view's", async () => {
+    const card: CardArt = { url: 'picard.png', frames: 1, anchor: [0.5, 1] };
+    // (an opaque mask over the scene's right end, in front of the crew at the east entry: drawn at view columns 316-640 with the view at 384)
+    const { stage } = await wideStage({ entrance: 'east', art: plateArt([{ object: 'w.s.panel', url: 'm.webp', rect: [700, 0, 324, 480], depth: 300 }], card) });
+    expect(stage.artState().cards).toContain('picard');
+    expect(stage.artState().shown).toEqual(['w.s.panel']);
+    const labels = (stage as unknown as { opts: StageOptions }).opts.labels!;
+    Object.defineProperty(labels, 'clientWidth', { value: 640, configurable: true });
+    Object.defineProperty(labels, 'clientHeight', { value: 480, configurable: true });
+    stage.frame(0);
+    expect(actorOf(stage, 'picard').label!.style.visibility).toBe('hidden');
+  });
+
+  describe('per-pixel depth in a panned view', () => {
+    const card: CardArt = { url: 'picard.png', frames: 1, anchor: [0.5, 1] };
+    // (8 texels across the 1024 columns, 128 each: a pillar of rows 400 in the last, columns 896 to 1023, in front of the crew at the east entry)
+    const PILLAR: FrontMap = { width: 8, height: 4, rows: new Float32Array(8 * 4).map((_, i) => (i % 8 === 7 ? 400 : 0)) };
+    const NOTHING: FrontMap = { width: 8, height: 4, rows: new Float32Array(8 * 4) };
+    // (a card layer above the floor's top row, 200: tested at the surface behind its foot, (930, 150), in the pillar)
+    const panelCard: MaskUrl = { object: 'w.s.panel', url: 'm.webp', rect: [900, 100, 60, 50], depth: 150, card: true };
+    const bodyNdc = (stage: Stage) => {
+      stage.scene.updateMatrixWorld();
+      return ndcOf(stage, actorOf(stage, 'picard').body.getWorldPosition(new Vector3()));
+    };
+
+    it('hides the leader behind a pillar at the far end, and lets a click there through', async () => {
+      const open = await wideStage({ entrance: 'east', art: plateArt([], card, NOTHING) });
+      expect(open.stage.pick(bodyNdc(open.stage))).toEqual({ kind: 'object', id: 'picard' });
+      const { stage } = await wideStage({ entrance: 'east', art: plateArt([], card, PILLAR) });
+      expect(stage.artState().pan).toBe(384);
+      expect(frontState(actorOf(stage, 'picard').card!)!.on).toBe(true);
+      expect(stage.pick(bodyNdc(stage))).not.toEqual({ kind: 'object', id: 'picard' });
+    });
+
+    it('pans the front test of the crew and the card masks with the view', async () => {
+      const { stage } = await wideStage({ entrance: 'east', art: plateArt([panelCard], card, PILLAR) });
+      const panned = () => [frontPanOf(actorOf(stage, 'picard').card!), frontPanOf(actorOf(stage, 'picard').body), frontPanOf(stage.scene.getObjectByName('mask:w.s.panel') as Mesh)];
+      expect(panned()).toEqual([[384, 1024], [384, 1024], [384, 1024]]);
+      expect(frontState(stage.scene.getObjectByName('mask:w.s.panel') as Mesh)).toEqual({ on: true, row: 400 });
+      stage.holdPan(100, 0);
+      expect(panned()).toEqual([[100, 1024], [100, 1024], [100, 1024]]);
+    });
+
+    it('draws an eased pan at a whole scene pixel: the camera, the plate and the front test alike, the easing kept smooth', async () => {
+      const { stage } = await wideStage({ entrance: 'east', art: plateArt([], card, PILLAR) });
+      const eased = () => (stage as unknown as { pan: number }).pan;
+      stage.holdPan(100);
+      let frames = 0;
+      // (a frame whose eased pan falls between two pixels)
+      do { run(stage, 1 / 30); frames++; } while (Number.isInteger(eased()) && frames < 30);
+      expect(Number.isInteger(eased())).toBe(false);
+      const drawn = Math.round(eased());
+      expect(stage.artState().pan).toBe(drawn);
+      expect(panOf(stage.room!.camera)).toBeCloseTo(drawn, 9);
+      expect(plateTexture(stage).offset.x).toBe(drawn / 1024);
+      expect(frontPanOf(actorOf(stage, 'picard').card!)).toEqual([drawn, 1024]);
+      // (and the next frames ease on from the eased pan, not the drawn one)
+      const before = eased();
+      run(stage, 1 / 30);
+      expect(eased()).toBeLessThan(before);
+      expect(Number.isInteger(stage.artState().pan)).toBe(true);
+    });
+  });
+
+  it('lets go of a hold on detach: the next attach follows its own leader', async () => {
+    const { stage, world } = await wideStage({ entrance: 'east' });
+    stage.holdPan(50, 0);
+    stage.detach();
+    await stage.attach(world);
+    expect(stage.artState().pan).toBe(384);
+  });
+
+  it('starts the next room at the end of a glide a screen change interrupts', async () => {
+    const { stage, world } = await wideStage({ entrance: 'west' });
+    stage.holdPan(300, 1);
+    run(stage, 0.2);
+    changeScreen(world, 'hall', 'entry');
+    await stage.ready;
+    changeScreen(world, 'room', 'west');
+    await stage.ready;
+    expect(stage.artState().pan).toBe(300);
+  });
+
+  it('glides from where the room enters when the glide is asked for while the room loads', async () => {
+    const { stage, world } = await wideStage({ entrance: 'east' });
+    changeScreen(world, 'hall', 'entry');
+    await stage.ready;
+    changeScreen(world, 'room', 'east');
+    stage.holdPan(100, 1);
+    await stage.ready;
+    // (in at the leader's entry, then over the second given to the hold)
+    expect(stage.artState().pan).toBe(384);
+    run(stage, 0.5);
+    expect(Math.abs(stage.artState().pan - 242)).toBeLessThanOrEqual(1);
+    run(stage, 0.5);
+    expect(stage.artState().pan).toBe(100);
+  });
+
+  it('glides from the hold before when the glide is asked for while the room loads', async () => {
+    const { stage, world } = await wideStage({ entrance: 'east' });
+    stage.holdPan(120, 0);
+    changeScreen(world, 'hall', 'entry');
+    await stage.ready;
+    changeScreen(world, 'room', 'east');
+    stage.holdPan(300, 1);
+    await stage.ready;
+    expect(stage.artState().pan).toBe(120);
+  });
+
+  it('ignores a hold at a column that is not a number', async () => {
+    const { stage } = await wideStage({ entrance: 'east' });
+    for (const x of [NaN, Infinity, -Infinity]) stage.holdPan(x, 0);
+    expect(stage.artState().pan).toBe(384);
+  });
+
+  it("gives a world point's scene pixel on a panned view, as a phaser's aim needs", async () => {
+    const { stage } = await wideStage({ entrance: 'east' });
+    const at = (stage as unknown as { pixelOfPoint(p: Vector3): { x: number; y: number } }).pixelOfPoint(new Vector3(panelAt.x, 0, panelAt.z));
+    expect(Math.abs(at.x - 930)).toBeLessThanOrEqual(1);
+  });
+
+  it('frames a wide perspective screen with no room model at the pan', async () => {
+    const { stage } = await wideStage({ entrance: 'east', noModel: true });
+    expect(panOf(stage.room!.camera)).toBe(384);
+  });
+
+  it("stands a beamed prop on its place through the room's camera on a screen with no pixel metric", async () => {
+    const urls = { plate: 'p.png', masks: [{ object: 'panel', url: 'm.webp', rect: [380, 200, 40, 60] as [number, number, number, number], depth: 260, card: true }] };
+    const loaders: ArtLoaders = { texture: async () => new Texture({ width: 40, height: 60 } as unknown as HTMLImageElement), model: async () => new Object3D() };
+    const { stage, attached } = await setup({ art: { art: { room: (id: string) => (id === 'room' ? urls : undefined), card: () => undefined }, artLoaders: loaders } });
+    await attached;
+    await tick();
+    const beam = (stage as unknown as { propBeam(id: string): { foot: { x: number; y: number } } | null }).propBeam('panel');
+    const want = pixelOf(stage, new Vector3(10, 0, 0));
+    expect([beam!.foot.x, beam!.foot.y]).toEqual([expect.closeTo(want.x, 3), expect.closeTo(want.y, 3)]);
+  });
+});
+
+describe('Stage transitions and filters (Plan 45)', () => {
+  /** A renderer that records what each call drew and into which target (null: the screen), and the shader programs it was asked to compile. */
+  function passRenderer() {
+    let target: unknown = null;
+    const calls: string[] = [];
+    const draws: { scene: Scene; camera: Camera; into: unknown }[] = [];
+    const r = {
+      autoClear: true,
+      getDrawingBufferSize: (v: Vector2) => v.set(1280, 960),
+      getRenderTarget: () => target,
+      setRenderTarget: (t: unknown) => { calls.push('setRenderTarget'); target = t; },
+      clear: () => { calls.push('clear'); },
+      compile: () => { calls.push('compile'); },
+      render: (scene: Scene, camera: Camera) => { calls.push('render'); draws.push({ scene, camera, into: target }); },
+    };
+    return { renderer: r as unknown as WebGLRenderer, calls, draws };
+  }
+  type Passes = { begin: (...args: unknown[]) => void };
+  const passesOf = (stage: Stage): Passes => (stage as unknown as { passes: Passes }).passes;
+  const change = (world: World, to: string, entrance: string, transition?: 'fade' | 'dissolve' | 'doors' | 'cut') => {
+    world.state.pendingScreen = { to, entrance, ...(transition ? { transition } : {}) };
+    world.applyScreenChange();
+  };
+  /** Rooms that load when the test says (`<screen>.glb`). */
+  const gatedRooms = async (over: Partial<StageOptions> = {}, objects: ObjectDef[] = []) => {
+    const rooms = new Map<string, (room: RoomView) => void>();
+    const ctx = await setup({ url: s => `${s}.glb`, load: url => new Promise(resolve => rooms.set(url, resolve)), art: over, objects });
+    await tick();
+    rooms.get('room.glb')!(await parseRoom(bytes(greyboxGlb(roomModel))));
+    await ctx.attached;
+    const hall = await parseRoom(bytes(greyboxGlb({ ...roomModel, markers: { entry: { x: 1, z: 1 } }, hotspots: [] })));
+    return { ...ctx, rooms, hall };
+  };
+
+  it('draws a room with no transition and no filter straight to the screen, as before', async () => {
+    const { world, stage, attached } = await setup({ art: { filter: () => 'none' } });
+    await attached;
+    change(world, 'hall', 'entry');
+    await stage.ready;
+    await tick();
+    expect(stage.holding).toBe(false);
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    // (no render target, no pass, no shader compiled: the one draw of the room to the screen)
+    expect(fake.calls).toEqual(['render']);
+    expect([fake.draws[0]!.scene === stage.scene, fake.draws[0]!.camera === stage.room!.camera, fake.draws[0]!.into]).toEqual([true, true, null]);
+    expect(stage.artState()).toMatchObject({ transition: null, filter: 'none' });
+  });
+
+  it('dissolves from the frame left to the new room, starting when the room is in', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms();
+    const left = stage.room!;
+    change(world, 'hall', 'entry', 'dissolve');
+    stage.frame(2);
+    expect(stage.artState().transition).toEqual({ kind: 'dissolve', phase: 'wait', level: 0 });
+    // (the frame left is snapshotted once, under the composite to the screen)
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    expect(fake.draws.filter(d => d.camera === left.camera && d.into !== null)).toHaveLength(2);
+    expect(fake.draws.at(-1)!.into).toBeNull();
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    expect(stage.holding).toBe(false);
+    stage.frame(0.618);
+    expect(stage.artState().transition).toEqual({ kind: 'dissolve', phase: 'in', level: 3 });
+    stage.render(fake.renderer);
+    // (the new room into its target, the snapshot not drawn again)
+    expect(fake.draws.slice(-2).map(d => [d.camera === hall.camera, d.into === null])).toEqual([[true, false], [false, true]]);
+    stage.frame(1);
+    expect(stage.artState().transition).toBeNull();
+  });
+
+  it('takes the snapshot from the frame left even when the room comes in before the next frame is drawn', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms();
+    const left = stage.room!;
+    change(world, 'hall', 'entry', 'dissolve');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    expect([stage.holding, stage.room]).toEqual([false, hall]);
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    const into = fake.draws.filter(d => d.into !== null);
+    expect([into[0]!.camera === left.camera, into[1]!.camera === hall.camera]).toEqual([true, true]);
+    // (and the frame left is let go of once it is in the snapshot)
+    expect((stage as unknown as { left: unknown }).left).toBeNull();
+  });
+
+  it('opens the doors at the hold\'s limit even when the art never comes', async () => {   // Review Focus 2
+    const never: ArtLoaders = { texture: () => new Promise(() => {}), model: () => new Promise(() => {}) };
+    const { world, stage, rooms, hall } = await gatedRooms({ holdMs: 50, art: { room: s => (s === 'hall' ? { plate: 'hall.png' } : undefined), card: () => undefined }, artLoaders: never });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      change(world, 'hall', 'entry', 'doors');
+      rooms.get('hall.glb')!(hall);
+      await stage.ready;
+      stage.frame(1);
+      expect(stage.artState().transition).toEqual({ kind: 'doors', phase: 'wait', level: 0 });
+      vi.advanceTimersByTime(50);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stage.holding).toBe(false);
+    stage.frame(0.3);
+    expect(stage.artState().transition).toMatchObject({ kind: 'doors', phase: 'in', level: 0.5 });
+    stage.frame(0.3);
+    expect(stage.artState().transition).toBeNull();
+  });
+
+  it('drops a transition when a world is attached', async () => {   // Review Focus 3
+    const { world, stage, rooms, hall } = await gatedRooms();
+    change(world, 'hall', 'entry', 'dissolve');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    stage.frame(0.3);
+    expect(stage.artState().transition).toMatchObject({ kind: 'dissolve', phase: 'in' });
+    const other = makeWorld([{ id: 'panel', name: 'Panel', screen: 'room', at: 'panel' }]);
+    const attached = stage.attach(other);
+    expect(stage.artState().transition).toBeNull();
+    rooms.get('room.glb')!(await parseRoom(bytes(greyboxGlb(roomModel))));
+    await attached;
+    await tick();
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    expect(fake.calls).toEqual(['render']);
+    expect(fake.draws[0]!.camera).toBe(stage.room!.camera);
+  });
+
+  it('takes the door panel from the room left, and the filter from the room on show', async () => {
+    const textures = new Map<string, Texture>();
+    const loaders: ArtLoaders = { texture: async url => { const t = new Texture(); textures.set(url, t); return t; }, model: async () => new Object3D() };
+    const { world, stage, rooms, hall } = await gatedRooms({
+      art: { room: s => (s === 'room' ? { plate: 'room.png', doorPanel: 'doors.png' } : { plate: `${s}.png` }), card: () => undefined }, artLoaders: loaders,
+      filter: s => (s === 'hall' ? 'film' : 'none'),
+    });
+    await stage.artDone;
+    const panel = textures.get('doors.png')!;
+    expect(stage.artState()).toMatchObject({ doorPanel: true, filter: 'none' });
+    const begin = vi.spyOn(passesOf(stage), 'begin');
+    const freed = vi.spyOn(panel, 'dispose');
+    change(world, 'hall', 'entry', 'doors');
+    expect(begin).toHaveBeenCalledWith('doors', { doorPanel: panel, seed: expect.any(Number) });
+    // (the held frame keeps the filter it had until the room on show changes)
+    expect(stage.artState().filter).toBe('none');
+    rooms.get('hall.glb')!(hall);
+    await stage.artDone;
+    expect(stage.holding).toBe(false);
+    expect(stage.artState()).toMatchObject({ filter: 'film', doorPanel: false });
+    // (the held frame is freed, but the doors still open on their picture: it goes when they are done)
+    expect(freed).not.toHaveBeenCalled();
+    stage.frame(2);
+    expect(stage.artState().transition).toBeNull();
+    expect(freed).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the door panel of the room left through changes that overtake each other while its frame is held', async () => {
+    const textures = new Map<string, Texture>();
+    const loaders: ArtLoaders = { texture: async url => { const t = new Texture(); textures.set(url, t); return t; }, model: async () => new Object3D() };
+    const { world, stage, rooms, hall } = await gatedRooms({
+      art: { room: s => (s === 'room' ? { plate: 'room.png', doorPanel: 'doors.png' } : { plate: `${s}.png` }), card: () => undefined }, artLoaders: loaders,
+    });
+    await stage.artDone;
+    const panel = textures.get('doors.png')!;
+    const begin = vi.spyOn(passesOf(stage), 'begin');
+    const freed = vi.spyOn(panel, 'dispose');
+    change(world, 'hall', 'entry', 'dissolve');
+    change(world, 'room', 'door', 'doors');
+    change(world, 'hall', 'entry', 'doors');
+    expect(begin.mock.calls.map(c => [c[0], (c[1] as { doorPanel: unknown }).doorPanel === panel])).toEqual([['dissolve', false], ['doors', true], ['doors', true]]);
+    expect(freed).not.toHaveBeenCalled();
+    rooms.get('hall.glb')!(hall);
+    await stage.artDone;
+    stage.frame(2);
+    expect(freed).toHaveBeenCalledOnce();
+  });
+
+  it('draws plain doors with the art off', async () => {
+    const loaders: ArtLoaders = { texture: async () => new Texture(), model: async () => new Object3D() };
+    const { world, stage } = await gatedRooms({ art: { room: () => ({ plate: 'p.png', doorPanel: 'doors.png' }), card: () => undefined }, artLoaders: loaders });
+    await stage.artDone;
+    stage.setDebug({ art: false });
+    const begin = vi.spyOn(passesOf(stage), 'begin');
+    change(world, 'hall', 'entry', 'doors');
+    expect(begin).toHaveBeenCalledWith('doors', { doorPanel: null, seed: expect.any(Number) });
+  });
+
+  it('keeps the cards the frame left draws until it is in the snapshot, then frees them once', async () => {
+    const card: CardArt = { url: 'guard.png', frames: 1, anchor: [0.5, 1] };
+    const textures = new Map<string, Texture>();
+    const loaders: ArtLoaders = { texture: async url => { const t = new Texture(); textures.set(url, t); return t; }, model: async () => new Object3D() };
+    const guard: ObjectDef = { id: 'guard', name: 'Guard', screen: 'room', at: 'center', route: { points: [{ x: 200, y: 300 }, { x: 400, y: 300 }], loop: true } };
+    const { world, stage, rooms, hall } = await gatedRooms({ art: { room: () => undefined, card: id => (id === 'guard' ? card : undefined) }, artLoaders: loaders }, [guard]);
+    await stage.artDone;
+    expect(stage.actorIds()).toContain('guard');
+    const freed = vi.spyOn(textures.get('guard.png')!, 'dispose');
+    // (to a room the guard isn't in, which is in before a frame is drawn)
+    change(world, 'hall', 'entry', 'dissolve');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    expect([stage.holding, stage.actorIds().includes('guard')]).toEqual([false, false]);
+    expect(freed).not.toHaveBeenCalled();
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    expect(freed).toHaveBeenCalledOnce();
+    stage.render(fake.renderer);
+    stage.frame(2);
+    expect(freed).toHaveBeenCalledOnce();
+  });
+
+  it('drops a running transition on a cut, and draws directly again', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms();
+    change(world, 'hall', 'entry', 'dissolve');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    stage.frame(0.3);
+    expect(stage.artState().transition).toMatchObject({ kind: 'dissolve', phase: 'in' });
+    change(world, 'room', 'door');
+    expect(stage.artState().transition).toBeNull();
+    rooms.get('room.glb')!(await parseRoom(bytes(greyboxGlb(roomModel))));
+    await stage.ready;
+    expect(stage.holding).toBe(false);
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    expect(fake.calls).toEqual(['render']);
+    expect(fake.draws[0]!.camera).toBe(stage.room!.camera);
+    expect(stage.inputHeld).toBe(false);
+  });
+
+  it('drops a running transition on a detach that keeps the frame, with no world after', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms({ holdMs: 30 });
+    change(world, 'hall', 'entry', 'fade');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    stage.frame(0.6);
+    expect(stage.artState().transition).toMatchObject({ kind: 'fade', phase: 'in' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      stage.detach(true);
+      // (the frame on show is kept as it is drawn: straight to the screen, no pass)
+      expect([stage.artState().transition, stage.holding]).toEqual([null, true]);
+      const fake = passRenderer();
+      stage.render(fake.renderer);
+      expect(fake.calls).toEqual(['render']);
+      expect(fake.draws[0]!.camera).toBe(hall.camera);
+      // (no world comes: at the hold's limit the frame goes, and nothing is left running or waiting)
+      vi.advanceTimersByTime(30);
+      expect([stage.holding, stage.inputHeld, stage.artState().transition]).toEqual([false, false, null]);
+      const after = passRenderer();
+      stage.render(after.renderer);
+      expect(after.calls).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('films the room on show from then on, through the passes', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms({ filter: s => (s === 'hall' ? 'film' : 'none') });
+    change(world, 'hall', 'entry');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    const fake = passRenderer();
+    stage.render(fake.renderer);
+    expect(fake.draws.map(d => [d.camera === hall.camera, d.into === null])).toEqual([[true, false], [false, true]]);
+  });
+
+  it('waits input while a transition runs', async () => {
+    const { world, stage, rooms, hall } = await gatedRooms();
+    change(world, 'hall', 'entry', 'fade');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    const floor = ndcOf(stage, new Vector3(2, 0, 3));
+    // (the room is in, the held frame gone, but the fade still runs)
+    expect([stage.holding, stage.inputHeld, stage.pick(floor)]).toEqual([false, true, null]);
+    stage.frame(1.1);
+    expect(stage.artState().transition).toBeNull();
+    expect(stage.inputHeld).toBe(false);
+    expect(stage.pick(floor)?.kind).toBe('floor');
+  });
+
+  it("goes back to no filter aboard the ship, as the stage's filter option says", async () => {
+    let aboard = false;
+    const { world, stage, rooms, hall } = await gatedRooms({ filter: s => (aboard ? 'none' : s === 'hall' ? 'film' : 'none') });
+    change(world, 'hall', 'entry');
+    rooms.get('hall.glb')!(hall);
+    await stage.ready;
+    expect(stage.artState().filter).toBe('film');
+    aboard = true;
+    world.bus.emit({ type: 'leftAwayMission', gameOver: null });
+    expect(stage.artState().filter).toBe('none');
+  });
+
+  it('warms the transition shader at the first frame after attach, only for a game with transitions', async () => {
+    const plain = await setup();
+    await plain.attached;
+    const fake = passRenderer();
+    plain.stage.render(fake.renderer);
+    expect(fake.calls).not.toContain('compile');
+    const exit: ObjectDef = { id: 'exit', name: 'Exit', screen: 'room', at: 'door', on: { use: [{ do: [{ screen: { to: 'hall', entrance: 'entry', transition: 'dissolve' } }] }] } };
+    const used = await setup({ objects: [exit] });
+    await used.attached;
+    const warm = passRenderer();
+    used.stage.render(warm.renderer);
+    used.stage.render(warm.renderer);
+    expect(warm.calls.filter(c => c === 'compile')).toHaveLength(1);
   });
 });

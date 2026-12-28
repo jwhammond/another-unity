@@ -47,7 +47,8 @@
     "publish:spdx": "tsx tools/publish/src/cli.ts spdx",
     "publish:scan": "tsx tools/publish/src/cli.ts scan",
     "publish:snapshot": "tsx tools/publish/src/cli.ts snapshot",
-    "characters": "tsx tools/characters/src/cli.ts"
+    "characters": "tsx tools/characters/src/cli.ts",
+    "rooms": "tsx tools/rooms/src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

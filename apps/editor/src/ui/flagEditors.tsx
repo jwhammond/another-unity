@@ -68,16 +68,19 @@ const nameIn = (objects: Objects, id: string): string => objects[id]?.name ?? id
 function effectText(fx: EditorFx, objects: Objects): string {
   if ('give' in fx) return `give ${nameIn(objects, fx.give)}`;
   if ('take' in fx) return `take ${nameIn(objects, fx.take)}`;
+  if ('cutscene' in fx) return `play cutscene ${fx.cutscene}`;
   const f = fx.flag;
   return 'set' in f ? `set ${f.set}` : 'clear' in f ? `clear ${f.clear}` : `add ${f.add.by} to ${f.add.flag}`;
 }
 
-/** What a rule does to the story flags and the items the team carries: a row each. */
-export function Effects({ flags, items, objects, effects, onChange }: {
+/** What a rule does to the story flags and the items the team carries, and the cutscenes it plays: a row each. */
+export function Effects({ flags, items, objects, cutscenes, effects, onChange }: {
   flags: Record<string, FlagDef>;
   items: string[];
   /** The game's objects: the items' names. */
   objects: Objects;
+  /** The game's cutscene ids. */
+  cutscenes: string[];
   effects: EditorFx[];
   onChange(effects: EditorFx[]): void;
 }): JSX.Element | null {
@@ -120,12 +123,23 @@ export function Effects({ flags, items, objects, effects, onChange }: {
     );
   };
 
+  const cutsceneRow = (i: number, cutscene: string) => (
+    <>
+      <span class="hotspot-then">play cutscene</span>
+      <select aria-label="Play cutscene" value={cutscene} onChange={e => put(i, { cutscene: e.currentTarget.value })}>
+        {optionsWith(cutscenes, cutscene).map(id => <option key={id} value={id}>{id}</option>)}
+      </select>
+    </>
+  );
+
   return (
     <>
       {effects.map((fx, i) => (
         <div class="hotspot-row" key={i}>
           <span class="hotspot-then">then</span>
-          {'flag' in fx ? flagRow(i, fx.flag) : 'give' in fx ? itemRow(i, 'give', fx.give) : itemRow(i, 'take', fx.take)}
+          {'flag' in fx ? flagRow(i, fx.flag)
+            : 'cutscene' in fx ? cutsceneRow(i, fx.cutscene)
+              : 'give' in fx ? itemRow(i, 'give', fx.give) : itemRow(i, 'take', fx.take)}
           <button type="button" class="hotspot-remove" aria-label="Remove this change" onClick={() => put(i, null)}>×</button>
         </div>
       ))}
@@ -136,6 +150,7 @@ export function Effects({ flags, items, objects, effects, onChange }: {
           <button type="button" class="hotspot-add" onClick={() => onChange([...effects, { take: items[0] }])}>+ take item</button>
         </>
       )}
+      {cutscenes.length > 0 && <button type="button" class="hotspot-add" onClick={() => onChange([...effects, { cutscene: cutscenes[0] }])}>+ play cutscene</button>}
     </>
   );
 }

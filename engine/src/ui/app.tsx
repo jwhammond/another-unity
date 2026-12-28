@@ -5,6 +5,7 @@ import { ALL_READINGS } from '../sim/talk';
 import type { AdminArt, Faces, TricorderArt } from './faces';
 import { AwayPanel } from './awayPanel';
 import { CrtOverlay } from './crt';
+import { CutsceneOverlay } from './cutscene';
 import { PHASER_LABELS } from './panel';
 import { cursorCss, loadSpriteCursors, originalCursorSource, panelCursorSource, type CursorKey, type CursorSource, type SpriteCursors } from './cursors';
 import { hotspotLabels as hotspotLabelsNow, setHotspotLabels, useHotspotLabels } from './hotspotLabels';
@@ -119,7 +120,8 @@ export function GameUi({ ui }: { ui: UiSession }) {
   const hud = useRef<HTMLDivElement>(null);
   const tag = useRef<HTMLDivElement>(null);
   useStripDialog(hud);
-  const heldName = !aboard && state.mode === 'use' ? name(state.held) : null;
+  // (not during a cutscene, as the action line: input is locked, so nothing is held to use)
+  const heldName = !aboard && state.mode === 'use' && state.cutscene === null ? name(state.held) : null;
   // away, the original's panel when it is published and the art is on (art.panel); else the HUD's own bar
   const panelArt = aboard ? undefined : faces?.panel();
   // the pointer is the game's own, set on the game's root (the frame the HUD is in) so nothing outside it changes: the arrow
@@ -182,9 +184,12 @@ export function GameUi({ ui }: { ui: UiSession }) {
   }, [heldName]);
   return (
     <div class="au-hud" ref={hud}>
+      {/* (first: a cutscene's fade, card and caption lie over the room and under everything else the HUD draws, its lines too) */}
+      <CutsceneOverlay view={state.cutscene} />
       {heldName !== null && <div class="au-held" ref={tag} hidden>{heldName}</div>}
       {/* (an object being dragged is shown as if held: awayteam.cpp:583) */}
-      {!aboard && !panelArt && <div class="au-action">{actionLine(state.mode, name(state.held ?? state.dragging), state.hover)}</div>}
+      {/* (not during a cutscene: input is locked, so a click does nothing to say) */}
+      {!aboard && !panelArt && state.cutscene === null && <div class="au-action">{actionLine(state.mode, name(state.held ?? state.dragging), state.hover)}</div>}
       {state.screenTexts.map(t => (
         <div key={`${t.x},${t.y}`} class="au-screentext" style={`left:${t.x / 6.4}%;top:${t.y / 4.8}%;width:${(t.width + 1) / 6.4}%;height:${(t.height + 1) / 4.8}%`}>
           {t.lines.map((line, i) => <div key={i}>{line === '' ? '\u00a0' : line}</div>)}
@@ -236,7 +241,7 @@ export function GameUi({ ui }: { ui: UiSession }) {
         </div>
       )}
       {/* (last, so the filter lies over everything the HUD draws) */}
-      <CrtOverlay on={ui.settings?.get().crt ?? false} />
+      <CrtOverlay on={(ui.settings?.get().crt ?? false) || state.sceneFilter === 'crt'} />
     </div>
   );
 }

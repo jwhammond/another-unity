@@ -285,7 +285,8 @@ export function MapGraph({ nodes, edges, objects, layout, names, start, unreacha
           </svg>
           {nodes.map(n => {
             const at = cardAt(n.id);
-            const sub = n.id === start ? 'start' : unreachable.has(n.id) ? 'no way in' : `${n.hotspots} ${n.hotspots === 1 ? 'hotspot' : 'hotspots'}`;
+            const what = n.id === start ? 'start' : unreachable.has(n.id) ? 'no way in' : `${n.hotspots} ${n.hotspots === 1 ? 'hotspot' : 'hotspots'}`;
+            const sub = n.width > 640 ? `${what} · ${n.width} wide` : what;
             return (
               <div
                 key={n.id}

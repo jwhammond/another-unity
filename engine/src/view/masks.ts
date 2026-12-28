@@ -14,15 +14,15 @@ import {
   type Camera,
 } from 'three';
 import type { RoomMask } from './art';
-import { SCREEN_H, SCREEN_W } from './room';
+import { sceneToNdcX, SCREEN_H } from './room';
 
 const GROUND = new Plane(new Vector3(0, 1, 0), 0);
 
-/** The unit ray through a pixel of the original's 640x480 screen: the room camera draws the plate over exactly that. */
+/** The unit ray through a scene pixel (the original's; x counted from the scene's left edge): the room camera's view shows 640x480 of them, from its pan. */
 function pixelRay(camera: PerspectiveCamera, x: number, y: number): { origin: Vector3; dir: Vector3 } {
   camera.updateMatrixWorld(true);
   const origin = camera.getWorldPosition(new Vector3());
-  const dir = new Vector3((x / SCREEN_W) * 2 - 1, 1 - (y / SCREEN_H) * 2, 0.5).unproject(camera).sub(origin).normalize();
+  const dir = new Vector3(sceneToNdcX(camera, x), 1 - (y / SCREEN_H) * 2, 0.5).unproject(camera).sub(origin).normalize();
   return { origin, dir };
 }
 
@@ -41,7 +41,7 @@ function wallPointAt(camera: PerspectiveCamera, x: number): Vector3 | null {
 /** The ground point under pixel (x, y) of a top-down orthographic camera (a flat screen's), whose frustum is the 640x480 picture. */
 function orthoPointAt(camera: OrthographicCamera, x: number, y: number): Vector3 {
   camera.updateMatrixWorld(true);
-  const near = new Vector3((x / SCREEN_W) * 2 - 1, 1 - (y / SCREEN_H) * 2, -1).unproject(camera);
+  const near = new Vector3(sceneToNdcX(camera, x), 1 - (y / SCREEN_H) * 2, -1).unproject(camera);
   const forward = camera.getWorldDirection(new Vector3());
   // (along the view direction to the ground)
   return near.addScaledVector(forward, -near.y / forward.y);
@@ -89,7 +89,8 @@ export function maskQuad(camera: Camera, mask: RoomMask): Mesh | null {
   // (the whole rectangle's corners, for `fitQuad`: an atlas cell is drawn on a part of it)
   quad.userData.corners = parts.local;
   // (where it was made, for `moveQuad`)
-  quad.userData.made = { rect: [...mask.rect], depth: mask.depth, card: mask.card === true };
+  const made: MadeQuad = { rect: [...mask.rect], depth: mask.depth, card: mask.card === true };
+  quad.userData.made = made;
   quad.raycast = () => {};
   quad.updateMatrixWorld(true);
   return quad;
@@ -114,13 +115,20 @@ function quadParts(camera: Camera, rect: readonly [number, number, number, numbe
   return { stand, local: corners.flatMap(c => [c.x - stand.x, c.y - stand.y, c.z - stand.z]) };
 }
 
+/** Where maskQuad made a quad (its `userData.made`): the mask's rect and depth row, and whether it is a card. */
+export interface MadeQuad {
+  rect: [number, number, number, number];
+  depth: number;
+  card: boolean;
+}
+
 /**
  * Moves a quad `dx`, `dy` of the original's pixels from where maskQuad made it: a prop whose object the rules have moved is drawn where the original
  * draws its sprite now (a cable beamed in, an object put elsewhere), not where the sprite started. Returns false, leaving the quad as it is, where the
  * new place has no floor for it. (0, 0) puts it back.
  */
 export function moveQuad(camera: Camera, quad: Mesh, dx: number, dy: number): boolean {
-  const made = quad.userData.made as { rect: [number, number, number, number]; depth: number; card: boolean } | undefined;
+  const made = quad.userData.made as MadeQuad | undefined;
   if (!made) return false;
   const rect: [number, number, number, number] = [made.rect[0] + dx, made.rect[1] + dy, made.rect[2], made.rect[3]];
   const parts = quadParts(camera, rect, made.depth + dy, made.card);

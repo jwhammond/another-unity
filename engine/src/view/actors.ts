@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { CapsuleGeometry, Group, Mesh, MeshStandardMaterial, Sprite, SpriteMaterial, type Texture } from 'three';
-import type { CrewAction, HitCause, Vec2 } from '../content/types';
+import type { CrewAction, CrewPose, HitCause, Vec2 } from '../content/types';
 import type { CardAnim, CardArt } from './art';
 import { setDissolve, type BeamTarget, type SparkleFrame } from './beam';
-import type { Walker } from './walker';
+import { setFront, setFrontPan } from './front';
+import type { RouteFollower, Walker } from './walker';
 import { CREW_DOWN, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, RIFLE } from './crewAnims';
 
 export { CREW_DOWN, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, FIRE_PHASER } from './crewAnims';
@@ -66,9 +67,16 @@ export function animFor(state: CardState): number {
   }
 }
 
+/** The frame of a `frames` long cycle that covers `stride` metres, `travelled` metres into a walk; 0 where there is none to tell. */
+export function strideFrame(travelled: number, stride: number, frames: number): number {
+  const index = ((Math.floor((travelled / stride) * frames) % frames) + frames) % frames;
+  return Number.isFinite(index) ? index : 0;
+}
+
 /**
  * Plays a card's animations on a clock in milliseconds: a state picks its animation (R8), the animation runs through
  * its frames on their delays, loops or falls into the animation the original jumps to, and holds its last frame.
+ * A looping animation with a `stride` steps by the distance walked instead, while there is one (`travel`).
  */
 export class CardPlayer {
   private anim = -1;
@@ -76,6 +84,8 @@ export class CardPlayer {
   private state = '';
   /** Where a hold keeps the animation (milliseconds into it), or null while it plays. */
   private held: number | null = null;
+  /** Metres of ground walked since the walk began, or null when not walking. */
+  private travelled: number | null = null;
 
   constructor(private readonly card: Pick<CardArt, 'anims'>, private readonly clock: () => number) {}
 
@@ -115,6 +125,11 @@ export class CardPlayer {
   /** Holds the animation on frame `index` (SpritePlayer::setPaused): it stays there until `release`. */
   hold(index: number): void {
     if (this.anim >= 0) this.held = this.startOf(this.anim, index);
+  }
+
+  /** The ground distance walked since the walk began (the stage gives it every frame), or null when not walking. */
+  travel(metres: number | null): void {
+    this.travelled = metres;
   }
 
   /** Lets a held animation go on from the frame it is on (setPaused(false)). */
@@ -187,9 +202,12 @@ export class CardPlayer {
     const total = a.delays.reduce((x, y) => x + y, 0);
     if (a.loop && total > 0) t %= total;
     let index = 0;
-    for (let acc = 0; index < a.frames - 1; index++) {
-      acc += a.delays[index] ?? 0;
-      if (t < acc) break;
+    if (a.loop && a.stride && this.travelled !== null) index = strideFrame(this.travelled, a.stride, a.frames);
+    else {
+      for (let acc = 0; index < a.frames - 1; index++) {
+        acc += a.delays[index] ?? 0;
+        if (t < acc) break;
+      }
     }
     // (a strip that wraps has rows: the first row is the top of the image, so the last v is 1)
     const columns = Math.min(a.frames, a.columns ?? a.frames);
@@ -206,6 +224,10 @@ export class ActorView implements BeamTarget {
   readonly body: Mesh<CapsuleGeometry, MeshStandardMaterial>;
   readonly label: HTMLElement | null;
   walker: Walker | null = null;
+  /** Where a routed character (an object with a route) is following the sim to, frame by frame; null for the crew. */
+  follower: RouteFollower | null = null;
+  /** The route's waiting point whose pose (and facing) it has played, until it moves on; null while it isn't posed. */
+  routePosed: number | null = null;
   /** The card standing in for the capsule's look (setCard), if any. */
   card: Sprite | null = null;
   /** The still texture the card was made from (the stage's check that the card is the one it wants). */
@@ -219,6 +241,8 @@ export class ActorView implements BeamTarget {
   side: 'front' | 'left' | 'right' = 'front';
   /** Whether the card was walking on the last frame. */
   walkingCard = false;
+  /** Until when (the stage's clock, ms) a routed character is standing up from kneeling or sitting: it walks once it is up. */
+  risingUntil = -Infinity;
   private cardBase = { width: 0, height: ACTOR_HEIGHT };
   private cardAnchor: readonly [number, number] = [0.5, 0];
   /** Metres one of the original's pixels is across, at full scale (the room's metric), when the room has one. */
@@ -234,6 +258,10 @@ export class ActorView implements BeamTarget {
   private beamLevel = -1;
   /** The transporter's sparkle in front of the actor, while one plays. */
   private sparkleSprite: Sprite | null = null;
+  /** The room's front map (Plan 39) its pictures are tested against, or null for none. */
+  private front: Texture | null = null;
+  /** Where the view is in the scene for the front test (front.ts setFrontPan): the pan and the scene's width. */
+  private frontPan: [number, number] = [0, 640];
   /** Ends the walk in progress at its destination; Stage.walk sets it. */
   arrive: (() => void) | null = null;
 
@@ -291,6 +319,7 @@ export class ActorView implements BeamTarget {
     sprite.renderOrder = this.footRow;
     this.card = sprite;
     this.group.add(sprite);
+    this.applyFront();
     this.layoutStill();
     this.updateCard();
     // (a new card shows one already down lying, not falling again)
@@ -318,6 +347,37 @@ export class ActorView implements BeamTarget {
   setFootRow(row: number): void {
     this.footRow = row;
     if (this.card) this.card.renderOrder = row;
+    this.applyFront();
+  }
+
+  /**
+   * Hides what of the actor is behind the room's front map (front.ts): the capsule's look and the card at the feet's row, the held icon and the
+   * sparkle half a row in front, as they are drawn. A card, icon or sparkle made later is tested too, and the rows follow setFootRow. null turns it off.
+   */
+  setFront(front: Texture | null): void {
+    this.front = front;
+    this.applyFront();
+  }
+
+  /** Pans the front test with a wide scene's view (Plan 43): `pan` the scene column at the view's left edge, `sceneWidth` the scene's. */
+  setFrontPan(pan: number, sceneWidth: number): void {
+    this.frontPan = [pan, sceneWidth];
+    this.applyFront();
+  }
+
+  private applyFront(): void {
+    const front = this.front;
+    const row = this.footRow;
+    const [pan, width] = this.frontPan;
+    const test = (part: Mesh | Sprite, at: number) => {
+      setFront(part, front, at);
+      // (right after: a part tested for the first time is panned as it is patched)
+      setFrontPan(part, pan, width);
+    };
+    test(this.body, row);
+    if (this.card) test(this.card, row);
+    if (this.held) test(this.held.sprite, row + 0.5);
+    if (this.sparkleSprite) test(this.sparkleSprite, row + 0.5);
   }
 
   /** The card's animation player, if its card has animations. */
@@ -349,6 +409,7 @@ export class ActorView implements BeamTarget {
     sprite.visible = false;
     this.group.add(sprite);
     this.held = { sprite, anim };
+    this.applyFront();
     this.placeHeld();
   }
 
@@ -381,25 +442,30 @@ export class ActorView implements BeamTarget {
   }
 
   /**
-   * Plays what a scene asks of its card from the stand it faces (CREW_POSE + the stand's index): the animation it started, or null where
-   * the card hasn't it (or, for `stand`, it is already standing).
+   * Plays what a scene (or a route's waiting point) asks of its card from the stand it faces (CREW_POSE + the stand's index): the animation
+   * it started, or null where the card hasn't it (or, for `stand`, it is already standing).
    */
-  act(action: CrewAction): number | null {
+  act(action: CrewAction | CrewPose): number | null {
     const player = this.player;
     if (!player || this.down) return null;
-    const i = Math.floor((((this.lastDir % 12) + 12) % 12) / 2);
-    let anim: number;
-    if (action === 'stand') {
-      const p = this.posture();
-      if (!p) return null;
-      anim = (p === 'kneeling' ? CREW_POSE.rise : CREW_POSE.situp) + i;
-    } else {
-      anim = CREW_POSE[action] + i;
-    }
-    if (!player.has(anim)) return null;
+    const anim = action === 'stand' ? this.standUp() : CREW_POSE[action] + this.stand();
+    if (anim === null || !player.has(anim)) return null;
     player.start(anim);
     this.updateCard();
     return anim;
+  }
+
+  /** The stand-up `act('stand')` plays from kneeling or sitting (rise or situp, from the stand it faces), or null where there is none to play. */
+  standUp(): number | null {
+    const p = this.posture();
+    if (!p || this.down) return null;
+    const anim = (p === 'kneeling' ? CREW_POSE.rise : CREW_POSE.situp) + this.stand();
+    return this.player?.has(anim) ? anim : null;
+  }
+
+  /** The index of the stand it faces (of six), by its last clock direction. */
+  private stand(): number {
+    return Math.floor((((this.lastDir % 12) + 12) % 12) / 2);
   }
 
   /** The card's width over its height, as it is now. */
@@ -528,6 +594,7 @@ export class ActorView implements BeamTarget {
       sprite.name = 'beam-sparkle';
       this.sparkleSprite = sprite;
       this.group.add(sprite);
+      this.applyFront();
     }
     const sprite = this.sparkleSprite;
     sprite.visible = true;

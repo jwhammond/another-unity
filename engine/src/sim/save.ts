@@ -2,9 +2,10 @@
 import { z } from 'zod';
 import { adviceSettingSchema, responseStateSchema, shipFxSchema, startupActionSchema } from '../content/schema';
 import { parseConversationString } from '../content/talkString';
-import { ANYONE, NONE, type GameContent } from '../content/types';
+import { ANYONE, NONE, TRANSITIONS, type GameContent } from '../content/types';
 import { newComputerState } from './computer';
 import { normalizeSeed } from './rng';
+import { reconcileRoutes } from './routes';
 import { newShipState, returnAwayTeam, SHIP_TOUR, STATION_CODE } from './ship';
 import { newSystems } from './shipSystems';
 import { conversationShape, startFlags, STATE_VERSION, type WorldState } from './state';
@@ -108,6 +109,7 @@ const worldStateSchema: z.ZodType<WorldState, z.ZodTypeDef, unknown> = z.object(
     stepIn: z.boolean().optional(),
     stay: z.boolean().optional(),
     gameOver: z.number().int().optional(),
+    transition: z.enum(TRANSITIONS).optional(),
   }).strict().nullable(),
   phaser: z.record(z.object({
     health: z.number().int(),
@@ -146,6 +148,8 @@ const worldStateSchema: z.ZodType<WorldState, z.ZodTypeDef, unknown> = z.object(
   onShip: z.object({ gameOver: z.number().int().nullable() }).strict().nullable(),
   ship: shipSchema,
   flags: z.record(z.number().int()),
+  // (a save from before routes, or of a game without them, has none)
+  routes: z.record(z.object({ at: z.number().int().nonnegative(), ticks: z.number().int().nonnegative(), stopped: z.literal(true).optional() }).strict()).optional(),
 }).strict();
 
 /** UnityEngine::canSaveGameStateCurrently's refusal in a battle (save.cpp:156-159): ScummVM's own words. */
@@ -204,6 +208,7 @@ export function deserializeSave(text: string, content: GameContent): LoadedSave 
   // (a flag declared since the save was made, as an author adds them while play-testing, starts at its start value)
   state.flags = { ...startFlags(content), ...state.flags };
   checkMatchesContent(state, content);
+  reconcileRoutes(state, content);
   for (const fx of queued) {
     if ('universe' in fx && !Object.hasOwn(state.objects, fx.universe.object)) {
       throw new SaveError(`save does not match this game: a ship effect names unknown object "${fx.universe.object}"`);

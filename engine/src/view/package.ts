@@ -9,6 +9,10 @@ import { ReadingTable } from './readings';
 import { ScreenTextTable } from './screenTexts';
 import { VoiceTable } from './voices';
 
+/** What a scene is drawn through (Plan 45): an old film's grade, the CRT overlay, or nothing. */
+export const SCENE_FILTERS = ['film', 'crt', 'none'] as const;
+export type SceneFilter = (typeof SCENE_FILTERS)[number];
+
 const presentationSchema = z.object({
   /** A loop for a screen, or for every screen of a world (a screen's `world`, else the game's id). */
   music: z.record(z.string()).default({}),
@@ -55,8 +59,14 @@ const presentationSchema = z.object({
     rooms: z.record(z.object({
       plate: z.string().optional(),
       depth: z.string().optional(),
+      /** The front map (Plan 39): art/rooms/<world>/<sNN>/front.png, 16-bit greyscale, row x 64. */
+      front: z.string().optional(),
       normal: z.string().optional(),
       gltf: z.string().optional(),
+      /** What the scene is drawn through (Plan 45); absent is none. */
+      filter: z.enum(SCENE_FILTERS).optional(),
+      /** The doors a `doors` transition closes (Plan 45): one 4:3 picture, its left half the left door, its right half the right. */
+      doorPanel: z.string().optional(),
       /** Occlusion layers cut from the plate (R9), one per mask object. */
       masks: z.array(z.object({
         /** The mask object's id. */
@@ -292,6 +302,8 @@ const presentationSchema = z.object({
         anchor: z.tuple([z.number(), z.number()]),
         /** Milliseconds each frame shows, from the sprite's waits. */
         delays: z.array(z.number().positive()),
+        /** Metres of ground one cycle covers: a walk or run with it steps by distance (CardPlayer.travel) */
+        stride: z.number().positive().optional(),
         loop: z.boolean().default(true),
         /** The animation it falls into when it ends (the original's jump), if it doesn't loop. */
         next: z.number().int().nonnegative().optional(),
@@ -356,6 +368,11 @@ export type EngineSound = keyof PresentationConfig['sounds'];
 
 export function parsePresentation(text: string | undefined): PresentationConfig {
   return presentationSchema.parse(text === undefined ? {} : parseYaml(text) ?? {});
+}
+
+/** What `screen` is drawn through: its presentation's filter, else none. */
+export function sceneFilter(config: PresentationConfig, screen: string): SceneFilter {
+  return (Object.hasOwn(config.art.rooms, screen) ? config.art.rooms[screen]?.filter : undefined) ?? 'none';
 }
 
 /** The stem that loops on `screen`: its own, else its world's. */
