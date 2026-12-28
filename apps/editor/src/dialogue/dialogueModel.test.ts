@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import type { Effect } from '@another-unity/engine';
 import { choice, conversation, game, object, screen } from '../model/testGame';
 import { editYaml } from '../model/yamlEdit';
 import { missingVoices } from '../model/voices';
-import { cast, conversationEdits, editDialogue, menus, newConversation, playTarget } from './dialogueModel';
+import { cast, choiceResults, conversationEdits, editDialogue, menus, newConversation, playTarget } from './dialogueModel';
 
 const archive = conversation('archive',
   choice(1, 2, { next: 2 }),
@@ -125,6 +126,19 @@ describe('the dialogue model', () => {
       .toBe(text.replace('voice: tal_001', 'voice: tal_002'));
     expect(conversationEdits(before, editDialogue(before, { type: 'exchange', index: 0, lines: before.responses[0].exchange!.slice(0, 1) })))
       .toEqual([{ path: ['responses', 0, 'exchange', 1], delete: true }]);
+  });
+
+  it("reads a choice's give and take results, and leaves other effects hand-written", () => {
+    const results = (...fx: Effect[]) => choiceResults(choice(1, 1, { results: [[{ do: fx }]] }));
+    expect(results({ alter: { object: 'key', get: true, active: true } }, { flag: { set: 'met' } })).toEqual([{ give: 'key' }, { flag: { set: 'met' } }]);
+    expect(results({ say: { who: 'kim', text: 'Hm.' } })).toBeNull();
+    // (the panel writes no stop: one that has it is hand-written)
+    expect(results({ alter: { object: 'key', active: false }, stop: true })).toBeNull();
+  });
+
+  it('writes give and take results as the engine reads them', () => {
+    const after = editDialogue(archive, { type: 'results', index: 0, effects: [{ give: 'key' }, { take: 'rod' }] });
+    expect(after.responses[0].results).toEqual([[{ do: [{ alter: { object: 'key', get: true, active: true } }, { alter: { object: 'rod', active: false } }] }]]);
   });
 
   it('a new conversation has one menu with one choice', () => {

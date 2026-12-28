@@ -311,6 +311,12 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .scene-mask .scene-option { margin-left: 0; }
 .scene-mask .scene-button { margin-top: 0; }
 .scene-scale { margin-left: auto; color: #99ccff; text-transform: uppercase; white-space: nowrap; }
+/* the Item tool's items, beside the tools */
+.scene-item-tool { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.scene-item-picks { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.scene-item-pick { height: 22px; padding: 0 10px; border-radius: 3px; background: #1a1a2a; color: #ffcc66; font-size: 13px; text-transform: none; }
+.scene-item-pick[aria-pressed='true'] { background: #ffcc66; color: #000; }
+.scene-item-tool .empty { margin: 0; }
 .scene-items { margin: 0 0 4px; padding: 0; list-style: none; }
 .scene-items button { width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; border-radius: 3px; background: none; color: #aaaeff; font-size: 14px; line-height: 20px; text-align: left; }
 .scene-items button:hover { background: #1a1a2a; }
@@ -431,3 +437,16 @@ textarea.script-text:focus { outline: none; border-bottom-color: var(--amber); }
 .graph-choice .graph-tags { color: #ffaa33; }
 .graph-choice.off { border: 1px dashed #aaaeff; opacity: 0.65; }
 .graph-choice[aria-current='true'] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; opacity: 1; }
+
+/* the items screen: the items | the picked one */
+.items { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 560px); grid-template-rows: minmax(0, 1fr); gap: 16px; }
+.item-list,
+.item-detail { min-height: 0; }
+.item-list input[type='search'] { width: 100%; box-sizing: border-box; margin-bottom: 6px; font: inherit; font-size: 13px; text-transform: none; padding: 1px 4px; background: #111; color: #fff; border: 1px solid #444; border-radius: 3px; }
+.item-list .scene-items button { justify-content: flex-start; align-items: center; line-height: 28px; }
+.item-icon { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; }
+.item-icon img { max-width: 100%; max-height: 100%; }
+.item-picture { display: block; width: auto; }
+.item-panel .hotspot-row input.item-id { width: 200px; }
+.item-link { padding: 0; background: none; color: #aaaeff; font-size: 14px; text-decoration: underline; }
+.item-ref { display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; }

@@ -48,6 +48,8 @@ export interface EditorNotes {
   points: Record<string, { x: number; y: number }>;
   /** The hotspots (by object) that beam rather than walk out. */
   beams: string[];
+  /** The hotspots (by object) that are items lying in the scene (both they and look hotspots are 'object'); left out when none are. */
+  items?: string[];
 }
 
 /** rooms/<world>/<sNN>.json: what tools/greybox builds a room from. */

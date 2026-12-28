@@ -7,13 +7,15 @@ import type { GameFile } from '../api';
 import { checkGame } from '../model/checks';
 import { flagsIndex } from '../model/flagsIndex';
 import { sceneGraph, type EditorLayout } from '../model/graph';
+import { objectPaths } from '../model/items';
+import { sceneName } from '../model/scene';
 import { useEditor, type EditorState } from '../store';
 import { placesOf } from './MapGraph';
 
 export const LAYOUT = 'editor.yaml';
 
 /** The game's files with the unsaved changes in them. */
-function currentFiles(state: EditorState): Map<string, GameFile> {
+export function currentFiles(state: EditorState): Map<string, GameFile> {
   const files = new Map(state.files);
   for (const [path, text] of state.pending) {
     if (text === null) files.delete(path);
@@ -32,8 +34,6 @@ function read<T>(text: string | undefined, json = false): T | undefined {
   }
 }
 
-/** 'ready room' for 'ship.ready-room'. */
-const sceneName = (id: string) => id.slice(id.indexOf('.') + 1).replace(/[-_]/g, ' ');
 
 /** The editor, the game's current files, and what the screens show of it (null until the game has loaded). */
 export function useGameView() {
@@ -53,7 +53,7 @@ export function useGameView() {
     const layout: EditorLayout = { positions: saved?.positions ?? {}, places: saved?.places ?? {} };
     const graph = sceneGraph(c);
     graph.nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const problems = checkGame(c, state.media, rooms, presentation);
+    const problems = checkGame(c, state.media, rooms, presentation, objectPaths(files));
     return {
       c,
       presentation,

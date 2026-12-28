@@ -53,6 +53,18 @@ describe('scene geometry', () => {
     expectClose(readScene(screen, room), d);
   });
 
+  it('reads an item hotspot back as kind item', () => {
+    const d = walkable();
+    d.hotspots.push({ object: 'rod', kind: 'item', rect: [200, 380, 216, 400], walkTo: { x: 208, y: 412 } });
+    const { screen, room } = buildScene(d);
+    expect(room.editor?.items).toEqual(['rod']);
+    expect(room.hotspots.find(h => h.object === 'rod')?.kind).toBe('object');
+    expect(Object.keys(screen.markers)).toContain('rod');
+    expectClose(readScene(screen, room), d);
+    // (a room without items writes no list, so rooms saved before items read as they were)
+    expect(buildScene(walkable()).room.editor).not.toHaveProperty('items');
+  });
+
   it('fits the projection from the two scale figures', () => {
     const { screen, room } = buildScene(walkable());
     expect(screen.pixelMetric?.kind).toBe('perspective');

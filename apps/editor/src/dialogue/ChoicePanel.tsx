@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The picked choice (spec §6.3): who may say it, where it goes on to, whether it starts on, each speaker's wording, the
- * exchange or replies after it with their voice ids, the choices it turns on and off, its flag results, and the voice
+ * exchange or replies after it with their voice ids, the choices it turns on and off, its results, and the voice
  * ids with no recording.
  */
 import type { JSX } from 'preact';
@@ -9,15 +9,15 @@ import { ANYONE, type ConversationDef, type ExchangeLine, type FlagDef, type Lin
 import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
 import { VIEW_ONLY } from '../store';
-import { FlagEffects, optionsWith } from '../ui/flagEditors';
+import { Effects, optionsWith } from '../ui/flagEditors';
 import { missingVoices } from '../model/voices';
-import { choiceOf, flagResults, menus, replierId, speakersOf, TURNS, type Choice, type DialogueEdit } from './dialogueModel';
+import { choiceOf, choiceResults, menus, replierId, speakersOf, TURNS, type Choice, type DialogueEdit } from './dialogueModel';
 import type { Voices } from './ScriptView';
 
 const STATES: ResponseState[] = ['enabled', 'disabled', 'set', 'locked'];
 const STARTS: Record<ResponseState, string> = { enabled: 'on', disabled: 'off', set: 'set (on when offered)', locked: 'locked' };
 
-export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, media, apply }: {
+export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, items, objects, media, apply }: {
   conv: ConversationDef;
   choice: Choice | undefined;
   crew: string[];
@@ -25,6 +25,10 @@ export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, media
   speakers: string[];
   voices: Voices;
   flags: Record<string, FlagDef>;
+  /** The game's item ids. */
+  items: string[];
+  /** The game's objects, by id: the items' names. */
+  objects: Record<string, { name: string }>;
   media: string[];
   apply(...edits: DialogueEdit[]): void;
 }): JSX.Element {
@@ -35,19 +39,21 @@ export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, media
   return (
     <Panel title="Choice" colour="#cc6666" actions={actions}>
       {choice
-        ? <ChoiceRows conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={flags} media={media} apply={apply} />
+        ? <ChoiceRows conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={flags} items={items} objects={objects} media={media} apply={apply} />
         : <p class="empty">Pick a choice in the script.</p>}
     </Panel>
   );
 }
 
-function ChoiceRows({ conv, choice, crew, speakers, voices, flags, media, apply }: {
+function ChoiceRows({ conv, choice, crew, speakers, voices, flags, items, objects, media, apply }: {
   conv: ConversationDef;
   choice: Choice;
   crew: string[];
   speakers: string[];
   voices: Voices;
   flags: Record<string, FlagDef>;
+  items: string[];
+  objects: Record<string, { name: string }>;
   media: string[];
   apply(...edits: DialogueEdit[]): void;
 }): JSX.Element {
@@ -59,7 +65,7 @@ function ChoiceRows({ conv, choice, crew, speakers, voices, flags, media, apply 
   const anyone = r.who.includes(ANYONE);
   const sayers = speakersOf(r, crew);
   const variants = r.variants ?? {};
-  const results = flagResults(r);
+  const results = choiceResults(r);
   const voicesOf = missingVoices(r, media);
   const replier = replierId(r);
   const replierChoices = r.replier && !('object' in r.replier) ? crew : speakers;
@@ -228,7 +234,7 @@ function ChoiceRows({ conv, choice, crew, speakers, voices, flags, media, apply 
       <section aria-label="Results">
         <h4 class="rule" style={{ '--colour': '#cc99cc' }}><span>Results</span></h4>
         {results
-          ? (results.length === 0 && VIEW_ONLY ? <p class="empty">none</p> : <FlagEffects flags={flags} effects={results} onChange={effects => apply({ type: 'results', index, effects })} />)
+          ? (results.length === 0 && VIEW_ONLY ? <p class="empty">none</p> : <Effects flags={flags} items={items} objects={objects} effects={results} onChange={effects => apply({ type: 'results', index, effects })} />)
           : <p class="empty">{VIEW_ONLY ? 'hand-written results, in the YAML' : 'hand-written results: edit them in the YAML'}</p>}
       </section>
 

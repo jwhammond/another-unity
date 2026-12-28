@@ -7,6 +7,8 @@ import type { Tool } from './sceneEdit';
 
 /** What the Mask tool and the polygon it draws are drawn in. */
 export const MASK_COLOUR = '#cc99cc';
+/** What the Item tool and items' hotspots are drawn in. */
+export const ITEM_COLOUR = '#ffcc66';
 
 const TOOLS: { tool: Tool; label: string; colour: string; walkable?: boolean; edits?: boolean }[] = [
   { tool: 'select', label: 'Select', colour: '#9999ff' },
@@ -16,6 +18,7 @@ const TOOLS: { tool: Tool; label: string; colour: string; walkable?: boolean; ed
   { tool: 'entry', label: 'Entry', colour: '#77dd99', walkable: true, edits: true },
   { tool: 'scale', label: 'Scale', colour: '#99ccff', walkable: true, edits: true },
   { tool: 'mask', label: 'Mask', colour: MASK_COLOUR, edits: true },
+  { tool: 'item', label: 'Item', colour: ITEM_COLOUR, edits: true },
 ];
 
 /** The tools a scene has: a click scene has no floor, entries or scale; view mode only looks. */
@@ -77,4 +80,4 @@ export function Tools({ kind, tool, options, cursor, onTool, onOptions }: {
 }
 
 /** What each hotspot kind is drawn in. */
-export const KIND_COLOURS: Record<DraftHotspot['kind'], string> = { look: '#99ccff', exit: '#ffaa33', beam: '#c6c8ff', character: '#cc99cc' };
+export const KIND_COLOURS: Record<DraftHotspot['kind'], string> = { look: '#99ccff', exit: '#ffaa33', beam: '#c6c8ff', character: '#cc99cc', item: ITEM_COLOUR };

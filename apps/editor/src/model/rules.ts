@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Every rule list in a game, for the map, the flags table and the checks. */
 import type { FlagTest, GameContent, RuleGroup } from '@another-unity/engine';
+import { checkCarry } from './items';
 
 export interface RuleSource {
   kind: 'object' | 'conversation';
@@ -29,13 +30,14 @@ export function ruleSources(c: GameContent): RuleSource[] {
   return out;
 }
 
-/** The groups and those inside their `choose` options, each with every flag test on the way to it. */
-export function* ruleGroups(groups: RuleGroup[], outer: FlagTest[] = []): Generator<{ group: RuleGroup; flags: FlagTest[] }> {
+/** The groups and those inside their `choose` options, each with every flag test and item carried on the way to it. */
+export function* ruleGroups(groups: RuleGroup[], outer: FlagTest[] = [], held: string[] = []): Generator<{ group: RuleGroup; flags: FlagTest[]; carrying: string[] }> {
   for (const group of groups) {
     const flags = [...outer, ...(group.when?.flags ?? [])];
-    yield { group, flags };
+    const carrying = [...held, ...(group.when?.checks ?? []).flatMap(check => checkCarry(check)?.item ?? [])];
+    yield { group, flags, carrying };
     for (const fx of group.do) {
-      if ('choose' in fx) for (const option of fx.choose.options) yield* ruleGroups(option.do, flags);
+      if ('choose' in fx) for (const option of fx.choose.options) yield* ruleGroups(option.do, flags, carrying);
     }
   }
 }

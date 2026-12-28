@@ -46,7 +46,8 @@ export interface SceneDraft {
 
 export interface DraftHotspot {
   object: string;
-  kind: 'look' | 'exit' | 'beam' | 'character';
+  /** An item is an object lying in the scene to be picked up, its id its own (`rod`), not the scene's. */
+  kind: 'look' | 'exit' | 'beam' | 'character' | 'item';
   /** [x0, y0, x1, y1] in pixels; the object stands on its bottom edge's middle. */
   rect: [number, number, number, number];
   /** Where someone walks to use it (a screen marker named after the object). */
@@ -62,7 +63,7 @@ export class SceneError extends Error {
 const DEFAULT_SIZE = 0.5;
 /** room.ts's HOTSPOT_DEPTH: a thin panel standing on its object's ground point. */
 const HOTSPOT_DEPTH = 0.05;
-const ROOM_KINDS: Record<DraftHotspot['kind'], Hotspot['kind']> = { look: 'object', exit: 'transition', beam: 'transition', character: 'walker' };
+const ROOM_KINDS: Record<DraftHotspot['kind'], Hotspot['kind']> = { look: 'object', exit: 'transition', beam: 'transition', character: 'walker', item: 'object' };
 
 /** The draft's screen and room; throws SceneError for geometry the engine can't use. */
 export function buildScene(d: SceneDraft): { screen: ScreenDef; room: RoomFile } {
@@ -71,8 +72,7 @@ export function buildScene(d: SceneDraft): { screen: ScreenDef; room: RoomFile }
   const floor = click ? [] : d.floor.map(f => ({ ...f, points: f.points.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) })) }));
   checkFloor(floor);
   const scaleAt = scaleLine(click ? null : d.scale);
-  const polygons: ScalePolygon[] = floor.map(f => ({ type: f.open ? 1 : 0, points: f.points, distances: f.points.map(p => scaleAt(p.y)) }));
-  const projection = fitProjection(polygons, click ? { kind: 'flat' } : {});
+  const projection = fit(floor, scaleAt, click);
   const pixelFloor: PixelPolygon[] = floor.map(f => ({
     region: f.region,
     points: f.points.map(p => ({ ...p, scale: Math.max(0, Math.min(256, Math.round(scaleAt(p.y)))) })),
@@ -123,6 +123,8 @@ export function buildScene(d: SceneDraft): { screen: ScreenDef; room: RoomFile }
     points,
     beams: d.hotspots.filter(h => h.kind === 'beam').map(h => h.object),
   };
+  const items = d.hotspots.filter(h => h.kind === 'item').map(h => h.object);
+  if (items.length > 0) editor.items = items;
   const screen: ScreenDef = {
     id: d.id,
     markers,
@@ -173,7 +175,9 @@ export function readScene(screen: ScreenDef, room: RoomFile): SceneDraft {
       const walkTo = screen.markers[h.object];
       return {
         object: h.object,
-        kind: h.kind === 'walker' ? 'character' : h.kind === 'transition' ? (notes?.beams.includes(h.object) ? 'beam' : 'exit') : 'look',
+        kind: h.kind === 'walker' ? 'character'
+          : h.kind === 'transition' ? (notes?.beams.includes(h.object) ? 'beam' : 'exit')
+          : notes?.items?.includes(h.object) ? 'item' : 'look',
         rect: [...h.rect],
         ...(walkTo ? { walkTo: pixel(h.object, walkTo) } : {}),
       };
@@ -192,6 +196,25 @@ export function entryPoints(screen: { id: string; markers: Record<string, unknow
     return base !== undefined && Object.hasOwn(screen.markers, base);
   };
   return Object.keys(screen.markers).filter(m => !at.has(m) && !slot(m));
+}
+
+/** The projection buildScene fits the scene's floor with. */
+function fit(floor: SceneDraft['floor'], scaleAt: (y: number) => number, click: boolean): ReturnType<typeof fitProjection> {
+  const polygons: ScalePolygon[] = floor.map(f => ({ type: f.open ? 1 : 0, points: f.points, distances: f.points.map(p => scaleAt(p.y)) }));
+  return fitProjection(polygons, click ? { kind: 'flat' } : {});
+}
+
+/** A scene's name as the editor shows it: 'ready room' for 'ship.ready-room'. */
+export const sceneName = (id: string): string => id.slice(id.indexOf('.') + 1).replace(/[-_]/g, ' ');
+
+/**
+ * How many pixels a metre is at the row, by the scene's scale (as the game sizes the floor there: rows above the floor's
+ * back edge as on it), or null on a click scene or a walkable one whose scale isn't set.
+ */
+export function pixelsPerMetreAt(d: SceneDraft, row: number): number | null {
+  if (d.kind === 'click' || !d.scale) return null;
+  const floor = d.floor.map(f => ({ ...f, points: f.points.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) })) }));
+  return 1 / fit(floor, scaleLine(d.scale), false).unitsPerPixel(row);
 }
 
 /** Scale at a row: the line through the two figures, or full scale everywhere without them. */

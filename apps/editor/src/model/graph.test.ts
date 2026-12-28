@@ -21,7 +21,7 @@ describe('sceneGraph', () => {
       objects: [object('away.a.door', 'away.a', [exit('away.b', 'arrival', 'open')])],
     });
     expect(sceneGraph(c).edges).toEqual([
-      { from: 'away.a', to: 'away.b', entry: 'arrival', via: 'away.a.door', kind: 'exit', condition: [{ flag: 'open', is: true }], twoWay: false },
+      { from: 'away.a', to: 'away.b', entry: 'arrival', via: 'away.a.door', kind: 'exit', condition: { flags: [{ flag: 'open', is: true }], carrying: [] }, twoWay: false },
     ]);
   });
 
@@ -34,6 +34,21 @@ describe('sceneGraph', () => {
       ])],
     });
     expect(sceneGraph(c).edges.map(e => e.condition)).toEqual([null]);
+  });
+
+  it('marks an exit gated on carrying conditional, with the items, inside choices too', () => {
+    const held = (item: string) => ({ object: item, status: 'inInventory' as const });
+    const c = game({
+      screens: [screen('away.a'), screen('away.b'), screen('away.c')],
+      objects: [object('away.a.door', 'away.a', [
+        { ...exit('away.b'), when: { checks: [held('key')] } },
+        { when: { checks: [held('rod')] }, do: [{ choose: { question: 'Go?', options: [{ text: 'Yes', do: [exit('away.c')] }, { text: 'No', do: [] }] } }] },
+      ])],
+    });
+    expect(sceneGraph(c).edges.map(e => [e.to, e.condition])).toEqual([
+      ['away.b', { flags: [], carrying: ['key'] }],
+      ['away.c', { flags: [], carrying: ['rod'] }],
+    ]);
   });
 
   it('marks a beam', () => {

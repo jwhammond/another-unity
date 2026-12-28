@@ -4,7 +4,7 @@
  * column, and arrows for where a choice goes on to, what it turns on and what it does.
  */
 import type { ConversationDef, ResponseDef } from '@another-unity/engine';
-import { choiceOf, flagResults, flagText, menus } from './dialogueModel';
+import { choiceOf, choiceResults, fxText, menus } from './dialogueModel';
 
 export interface DNode { id: string; kind: 'menu' | 'choice' | 'effect'; label: string; x: number; y: number; off: boolean }
 export interface DEdge { from: string; to: string; kind: 'next' | 'turnsOn' | 'does' }
@@ -22,11 +22,11 @@ export const LEFT = 40;
 const column = (i: number): number => LEFT + i * (NODE_W + GAP_X);
 const row = (i: number): number => TOP + HEAD_H + GAP_Y + i * (CARD_H + GAP_Y);
 
-/** What a choice does besides turning others on: its flag changes, anything hand-written, and ending the conversation. */
+/** What a choice does besides turning others on: its flag changes, items given and taken, anything hand-written, and ending the conversation. */
 function effectsOf(label: string, r: ResponseDef): { id: string; label: string }[] {
-  const flags = flagResults(r);
+  const results = choiceResults(r);
   // (hand-written results can differ from choice to choice: a node each)
-  const out = flags ? flags.map(fx => ({ id: `e:${flagText(fx)}`, label: flagText(fx) })) : [{ id: `e:results:${label}`, label: 'results' }];
+  const out = results ? results.map(fx => ({ id: `e:${fxText(fx)}`, label: fxText(fx) })) : [{ id: `e:results:${label}`, label: 'results' }];
   if (r.next === undefined) out.push({ id: 'e:end', label: 'End conversation' });
   return out;
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The conversation as a script (spec §6.3): its menus in turn, each choice with who says it, each speaker's wording, the
- * random replies or the exchange after it, and tags for where it leads, what it turns on and off and the flags it sets.
+ * random replies or the exchange after it, and tags for where it leads, what it turns on and off, the flags it sets and
+ * the items it gives and takes.
  * Lines are edited where they stand.
  */
 import type { JSX } from 'preact';
@@ -9,7 +10,7 @@ import { ANYONE, type ConversationDef, type ResponseDef } from '@another-unity/e
 import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
 import { VIEW_ONLY } from '../store';
-import { CAST_COLOURS, choiceOf, flagResults, flagText, menus, nextText, replierId, speakersOf, TURNS, type Choice, type DialogueEdit } from './dialogueModel';
+import { CAST_COLOURS, choiceOf, choiceResults, fxText, menus, nextText, replierId, speakersOf, TURNS, type Choice, type DialogueEdit } from './dialogueModel';
 
 /** A speaker's name and colour. */
 export type Voices = Record<string, { name: string; colour: string }>;
@@ -139,7 +140,7 @@ function Said({ who, text, label, note, onChange }: {
 }
 
 function Tags({ conv, r }: { conv: ConversationDef; r: ResponseDef }): JSX.Element {
-  const flags = flagResults(r);
+  const results = choiceResults(r);
   return (
     <div class="script-tags">
       <span style={{ '--colour': '#9999ff' }}>{nextText(r)}</span>
@@ -147,8 +148,8 @@ function Tags({ conv, r }: { conv: ConversationDef; r: ResponseDef }): JSX.Eleme
       {(r.changes ?? []).map((ch, i) => (
         <span key={i} style={{ '--colour': '#99ccff' }}>{TURNS[ch.to]} {choiceOf(conv, ch.situation, ch.key)?.label ?? `${ch.situation}/${ch.key}`}</span>
       ))}
-      {flags
-        ? flags.map((fx, i) => <span key={`f${i}`} style={{ '--colour': '#cc99cc' }}>{flagText(fx)}</span>)
+      {results
+        ? results.map((fx, i) => <span key={`f${i}`} style={{ '--colour': '#cc99cc' }}>{fxText(fx)}</span>)
         : <span style={{ '--colour': '#cc99cc' }}>results</span>}
     </div>
   );

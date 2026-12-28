@@ -3,7 +3,9 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { parse, stringify } from 'yaml';
+import { currentFiles } from '../map/gameView';
 import { playTeam, playUrl } from '../map/mapEdits';
+import { items, objectPaths } from '../model/items';
 import { useEditor, VIEW_ONLY, type EditorState } from '../store';
 import { TeamPicker } from '../ui/TeamPicker';
 import { ChoicePanel } from './ChoicePanel';
@@ -34,6 +36,7 @@ export function DialogueScreen(): JSX.Element | null {
   const [view, setView] = useState<'script' | 'graph'>('script');
   const c = state.content;
   const everyone = useMemo(() => (c ? cast(c) : []), [c]);
+  const itemIds = useMemo(() => (c ? items(c, objectPaths(currentFiles(state))) : []), [c, state.files, state.pending]);
   if (!c) return null;
 
   const ids = Object.keys(c.conversations).sort();
@@ -45,7 +48,7 @@ export function DialogueScreen(): JSX.Element | null {
   const voices: Voices = Object.fromEntries(Object.values(c.objects).map(o => [o.id, { name: o.name, colour: '#aaaeff' }]));
   for (const s of everyone) voices[s.id] = { name: s.name, colour: s.colour };
   const castIds = everyone.map(s => s.id);
-  const speakers = [...castIds, ...Object.values(c.objects).filter(o => !o.inventory && !castIds.includes(o.id)).map(o => o.id).sort()];
+  const speakers = [...castIds, ...Object.values(c.objects).filter(o => !itemIds.includes(o.id) && !castIds.includes(o.id)).map(o => o.id).sort()];
   const inConv = new Set(conv?.responses.flatMap(r => [replierId(r), ...(r.exchange ?? []).map(l => l.speaker)]) ?? []);
 
   const apply = (...edits: DialogueEdit[]) => {
@@ -101,7 +104,7 @@ export function DialogueScreen(): JSX.Element | null {
             : <ScriptView conv={conv} crew={crew} voices={voices} selected={choice?.label} onSelect={pick} apply={apply} />}
       </div>
       <div class="dialogue-choice">
-        {conv && <ChoicePanel conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={c.flags} media={state.media} apply={apply} />}
+        {conv && <ChoicePanel conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={c.flags} items={itemIds} objects={c.objects} media={state.media} apply={apply} />}
       </div>
       {adding && (
         <AddConversationDialog

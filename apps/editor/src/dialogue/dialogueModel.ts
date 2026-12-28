@@ -4,6 +4,7 @@
  * ('1a'), the changes the screen makes to them, and the YAML edits that write a change into the conversation's file.
  */
 import { ANYONE, type ConversationDef, type ExchangeLine, type FlagFx, type GameContent, type Line, type ResponseDef, type ResponseState } from '@another-unity/engine';
+import { effectFx, fxEffect, type EditorFx } from '../model/items';
 import { entryPoints } from '../model/scene';
 import { diffInto, type YamlEdit } from '../model/yamlEdit';
 
@@ -16,7 +17,7 @@ export type DialogueEdit =
   | { type: 'exchange'; index: number; lines: ExchangeLine[] } | { type: 'replies'; index: number; replier: string; lines: Line[] }
   | { type: 'who'; index: number; who: string[] } | { type: 'next'; index: number; situation: number | null }
   | { type: 'starts'; index: number; state: ResponseState } | { type: 'turns'; index: number; target: string; to: ResponseState | null }
-  | { type: 'results'; index: number; effects: FlagFx[] } | { type: 'delete'; index: number }
+  | { type: 'results'; index: number; effects: EditorFx[] } | { type: 'delete'; index: number }
   /** The menu line's voice id (a variant's goes with its line). */
   | { type: 'voice'; index: number; voice: string | null };
 
@@ -135,7 +136,7 @@ export function editDialogue(conv: ConversationDef, e: DialogueEdit): Conversati
       break;
     }
     case 'results':
-      put(e.index, r => withKey(r, 'results', e.effects.length > 0 ? [[{ do: e.effects.map(flag => ({ flag })) }]] : undefined));
+      put(e.index, r => withKey(r, 'results', e.effects.length > 0 ? [[{ do: e.effects.map(fxEffect) }]] : undefined));
       break;
     case 'delete': {
       const gone = responses[e.index];
@@ -162,15 +163,16 @@ function replierFor(r: ResponseDef, id: string): ResponseDef['replier'] {
 export const replierId = (r: ResponseDef): string | undefined =>
   !r.replier ? undefined : 'object' in r.replier ? r.replier.object : 'crew' in r.replier ? r.replier.crew : r.replier.teamCrew;
 
-/** A choice's results as flag changes, or null when they do anything else (hand-written: the panel leaves them be). */
-export function flagResults(r: ResponseDef): FlagFx[] | null {
-  const out: FlagFx[] = [];
+/** A choice's results as the panel's effects, or null when they do anything else (hand-written: the panel leaves them be). */
+export function choiceResults(r: ResponseDef): EditorFx[] | null {
+  const out: EditorFx[] = [];
   for (const list of r.results ?? []) {
     for (const g of list) {
       if (Object.keys(g).some(k => k !== 'do')) return null;
       for (const fx of g.do) {
-        if (!('flag' in fx) || Object.keys(fx).length !== 1) return null;
-        out.push(fx.flag);
+        const read = 'stop' in fx ? null : effectFx(fx);
+        if (!read) return null;
+        out.push(read);
       }
     }
   }
@@ -240,9 +242,13 @@ export const speakersOf = (r: ResponseDef, crew: string[]): string[] => (r.who.i
 /** What a change does, as the script's tags and the panel's rows put it. */
 export const TURNS: Record<ResponseState, string> = { enabled: 'turns on', disabled: 'turns off', set: 'sets', locked: 'locks' };
 
-/** A flag change in a few words: 'sets x', 'clears x', 'x +1'. */
-export const flagText = (fx: FlagFx): string =>
-  ('set' in fx ? `sets ${fx.set}` : 'clear' in fx ? `clears ${fx.clear}` : `${fx.add.flag} ${fx.add.by < 0 ? '−' : '+'}${Math.abs(fx.add.by)}`);
+/** A result in a few words: 'sets x', 'clears x', 'x +1', 'gives key', 'takes key'. */
+export function fxText(fx: EditorFx): string {
+  if ('give' in fx) return `gives ${fx.give}`;
+  if ('take' in fx) return `takes ${fx.take}`;
+  const f: FlagFx = fx.flag;
+  return 'set' in f ? `sets ${f.set}` : 'clear' in f ? `clears ${f.clear}` : `${f.add.flag} ${f.add.by < 0 ? '−' : '+'}${Math.abs(f.add.by)}`;
+}
 
 /**
  * Where "Play this conversation" starts the game: the scene of the first hotspot (by id) whose talk opens the conversation,

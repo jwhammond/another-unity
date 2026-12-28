@@ -104,7 +104,7 @@ export function linkScenes(c: GameContent, files: Map<string, GameFile>, from: s
   const name = `${kind === 'beam' ? 'Beam to' : 'To'} ${nameOf(to)}`;
   const object = writeHotspot(
     { id, name, screen: from, ...(walkable ? { at: id } : {}) },
-    { name, look: null, uses: [], exit: { to, entry, beam: kind === 'beam', onlyIf: [], locked: null }, talk: null, station: null },
+    { name, look: null, uses: [], exit: { to, entry, beam: kind === 'beam', onlyIf: [], carrying: [], locked: null }, talk: null, station: null },
   );
   out.push({ path: `objects/${from.replace('.', '/')}/to_${to}.yaml`, text: stringify(object) });
   return out;

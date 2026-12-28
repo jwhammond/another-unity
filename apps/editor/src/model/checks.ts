@@ -5,8 +5,10 @@
  */
 import { parseConversationString, type GameContent } from '@another-unity/engine';
 import type { RoomFile } from '@another-unity/lift/room';
+import { masksOf } from '../scene/mask';
 import { flagsIndex } from './flagsIndex';
 import { sceneGraph, type SceneEdge } from './graph';
+import { itemRefs, items, itemState } from './items';
 import { ruleGroups, ruleSources } from './rules';
 import { onPolygon, readScene, type Px } from './scene';
 import { responseVoices, voiceNames } from './voices';
@@ -23,9 +25,12 @@ const PICTURE = /^art\/.*\.(webp|png|jpg)$/;
 
 /**
  * `media` is the files under art/ (and audio/voice/); `rooms` are the room files by screen id (without one, a screen's
- * geometry is not checked); `presentation` is presentation.yaml as parsed, whose `art` names the pictures.
+ * geometry is not checked); `presentation` is presentation.yaml as parsed, whose `art` names the pictures; `paths` is
+ * object id → file path (objectPaths), which says what is an item by its folder.
  */
-export function checkGame(c: GameContent, media: string[], rooms: Record<string, RoomFile> = {}, presentation: unknown = {}): Problem[] {
+export function checkGame(
+  c: GameContent, media: string[], rooms: Record<string, RoomFile> = {}, presentation: unknown = {}, paths: Record<string, string> = {},
+): Problem[] {
   const { edges } = sceneGraph(c);
   return [
     ...checkReachable(c, edges),
@@ -36,6 +41,7 @@ export function checkGame(c: GameContent, media: string[], rooms: Record<string,
     ...checkVoices(c, media),
     ...checkGeometry(c, rooms),
     ...checkStations(c),
+    ...itemChecks(c, media, presentation, paths),
   ];
 }
 
@@ -221,4 +227,53 @@ function checkStations(c: GameContent): Problem[] {
     }
   }
   return out;
+}
+
+/**
+ * Items with no icon, never to be had, invisible or not drawn where they lie, or given out of the scene they lie in. (What
+ * is drawn is the layer's image, whichever picture it was placed with: nothing here reads editor.yaml.)
+ */
+export function itemChecks(c: GameContent, media: string[], presentation: unknown, paths: Record<string, string>): Problem[] {
+  const have = new Set(media);
+  const art = (presentation as { art?: { icons?: Record<string, unknown>; rooms?: Record<string, { plate?: unknown; gltf?: unknown }> } } | null)?.art;
+  const icons = art?.icons ?? {};
+  const rooms = art?.rooms;
+  const inGame = (path: unknown) => typeof path === 'string' && have.has(path);
+  // (an item's own rules don't count: once it lies nowhere, its pick-up rules can't run)
+  const given = new Set<string>();
+  for (const source of ruleSources(c)) {
+    for (const { group } of ruleGroups(source.groups)) {
+      for (const fx of group.do) {
+        if ('alter' in fx && fx.alter.get && !(source.kind === 'object' && source.id === fx.alter.object)) given.add(fx.alter.object);
+      }
+    }
+  }
+
+  return items(c, paths).flatMap(id => {
+    const def = c.objects[id];
+    const state = itemState(def);
+    const refs = itemRefs(c, id);
+    const out: Problem[] = [];
+    const report = (severity: Problem['severity'], message: string) =>
+      out.push({ severity, ...(def.screen !== null ? { screen: def.screen } : {}), object: id, message });
+
+    // (an icon naming a file the game hasn't is checkPictures's "missing picture")
+    if (typeof icons[id] !== 'string') report('warning', `${def.name} has no icon`);
+    if (state === 'none' && !given.has(id) && refs.length > 0) {
+      report('warning', `${def.name} is used but the team can never get it: not carried at the start, lying nowhere, given by nothing`);
+    }
+    if (state !== 'placed') return out;
+    // (the engine draws a room's picture layers only over a plate or an art model it could load: stage.ts artState().on)
+    const room = rooms?.[def.screen!];
+    if (!inGame(room?.plate) && !inGame(room?.gltf)) {
+      report('warning', `${def.name} lies in ${def.screen}, which has no background picture yet: the game won't draw it until it has one`);
+    }
+    if (!inGame(masksOf(presentation, def.screen!).find(m => m.object === id)?.image)) {
+      report('error', `${def.name} lies in ${def.screen} with no picture: it would be invisible`);
+    }
+    for (const ref of refs.filter(r => r.kind === 'give')) {
+      report('warning', `${ref.label} gives ${def.name}, which lies in ${def.screen}: giving it takes it out of the scene`);
+    }
+    return out;
+  });
 }
