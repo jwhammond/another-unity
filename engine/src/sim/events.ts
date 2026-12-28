@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { HitCause, MissingFx, ShipFx, Verb } from '../content/types';
+import type { CueStyle, FadeTo, HitCause, MissingFx, ShipFx, TransitionKind, Verb } from '../content/types';
 import type { CueRequest, SoundRequest } from './combat/types';
 import type { PendingHail } from './state';
 
 export type SimEvent =
   | { type: 'objectChanged'; id: string }
-  | { type: 'screenChanged'; screen: string }
+  /** `transition` only when the screen effect named one (Plan 45). */
+  | { type: 'screenChanged'; screen: string; transition?: TransitionKind }
   | { type: 'regionsChanged'; screen: string }
   | { type: 'ruleRan'; target: string | null; verb: Verb; group: string }
   | { type: 'actionFailed'; error: string }
@@ -75,7 +76,17 @@ export type SimEvent =
   /** A group's condition passed, for the action's `other` (the tricorder's chirp: object.cpp:1277-1279). */
   | { type: 'conditionPassed'; group: string; other: string | null }
   /** A sound the ship's screens make by themselves (the holodeck's door, the computer's voice): presentation.yaml's `shipSounds` names the file. */
-  | { type: 'shipCue'; cue: ShipCue };
+  | { type: 'shipCue'; cue: ShipCue }
+  /** A cutscene started playing: input is locked until it ends. */
+  | { type: 'cutsceneStarted'; id: string }
+  /** A cutscene ended, at its length or skipped: input comes back. */
+  | { type: 'cutsceneEnded'; id: string; skipped: boolean }
+  /** A cutscene's caption or card goes up, or (null) comes down; a key it lacks leaves that one as it is. */
+  | { type: 'cutsceneShow'; caption?: { text: string; style: CueStyle } | null; card?: { lines: string[]; style: CueStyle } | null }
+  /** A cutscene pans the view to `x` (its left edge, scene pixels) over `seconds`; 0 lands it there at once. */
+  | { type: 'cutscenePan'; x: number; seconds: number }
+  /** A cutscene fades the room to `to` over `seconds`; 0 is there at once. */
+  | { type: 'cutsceneFade'; to: FadeTo; seconds: number };
 
 /** The sounds a ship screen's sim plays, by what they mark (the lifter's SHIP_SOUNDS gives each its file). */
 export const SHIP_CUES = [

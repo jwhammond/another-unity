@@ -7,6 +7,7 @@ import {
   HeadlessPresenter,
   normalizeSeed,
   STATION_CODE,
+  walkSpeedOf,
   type Station,
   type Clock,
   type GameContent,
@@ -169,7 +170,7 @@ export async function runWalkthrough(text: string, opts: WalkOptions): Promise<W
     play = Play.from(content, seed, {
       difficulty,
       ...(opts.combat ? { combat: opts.combat } : {}),
-      presenter: opts.presenter ?? (clock => new WalkPresenter(clock)),
+      presenter: opts.presenter ?? (clock => new WalkPresenter(clock, walkSpeedOf(content.rules))),
       beforeStart: world => {
         for (const id of opts.disableTriggers ?? []) world.state.triggers[id].enabled = false;
         opts.onWorld?.(world);
@@ -192,7 +193,7 @@ export async function runWalkthrough(text: string, opts: WalkOptions): Promise<W
     play = Play.newGame(opts.content, seed, {
       difficulty,
       ...(opts.combat ? { combat: opts.combat } : {}),
-      presenter: opts.presenter ?? (clock => new WalkPresenter(clock)),
+      presenter: opts.presenter ?? (clock => new WalkPresenter(clock, walkSpeedOf(opts.content.rules))),
       beforeStart: world => {
         for (const id of opts.disableTriggers ?? []) world.state.triggers[id].enabled = false;
         opts.onWorld?.(world);

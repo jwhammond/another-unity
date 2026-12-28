@@ -149,7 +149,7 @@ export type Action =
   | 'pickup' | 'treat' | 'slump' | 'thrown'
   | 'rifle_fire' | 'rifle_lower' | 'rifle_stand' | 'rifle_walk' | 'rifle_holster' | 'throw' | 'strike' | 'block';
 /** A job: `toClock`, for a turn, is the clock it ends facing (past 0 or 12 to say which way round it goes: 0 to -6 turns by 9). */
-export interface AnimJob { anim: number; action: Action; clock: number; frames: number; delays: number[]; loop: boolean; next?: number; toClock?: number }
+export interface AnimJob { anim: number; action: Action; clock: number; frames: number; delays: number[]; loop: boolean; next?: number; toClock?: number; stride?: number }
 
 /** One action's loop in a motion-capture clip (art/blender/character/motion.yaml): its frames, at the clip's 120 a second. */
 const loopSchema = z.object({ clip: z.string().regex(/^\d+_\d+$/), sha256: z.string().regex(/^[0-9a-f]{64}$/), start: z.number().int().min(1), length: z.number().int().min(2) }).strict();
@@ -383,9 +383,9 @@ export function jobsFor(c: Character, m: Motion = loadMotion()): AnimJob[] {
   return c.enemy ? enemyJobs(c.enemy.clock, m, c.enemy.weapon, c.enemy.turns) : animJobs(m);
 }
 
-/** The jobs with each walk's and run's delays set by the figure's strides (metres per loop, figure.py's done.json): its feet keep pace with WALK_SPEED, or RUN_SPEED. */
+/** The jobs with each walk's and run's delays set by the figure's strides (metres per loop, figure.py's done.json): its feet keep pace with WALK_SPEED, or RUN_SPEED. Each keeps its stride too, for the engine to step it by distance. */
 export function withStride(jobs: AnimJob[], stride: number | undefined, runStride?: number): AnimJob[] {
-  const paced = (j: AnimJob, s: number, speed: number) => ({ ...j, delays: Array(j.frames).fill(Math.round((s / speed / j.frames) * 1000)) });
+  const paced = (j: AnimJob, s: number, speed: number) => ({ ...j, stride: s, delays: Array(j.frames).fill(Math.round((s / speed / j.frames) * 1000)) });
   return jobs.map(j => ((j.action === 'walk' || j.action === 'rifle_walk') && stride ? paced(j, stride, WALK_SPEED) : j.action === 'run' && runStride ? paced(j, runStride, RUN_SPEED) : j));
 }
 

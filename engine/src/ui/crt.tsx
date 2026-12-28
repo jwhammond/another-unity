@@ -7,7 +7,7 @@ export function crtRows(frameDevicePx: number): 240 | 480 {
 }
 
 /**
- * The CRT filter: scanlines, an aperture mask and a vignette laid over the frame it is in (base.css .au-crt). It takes no input, so
+ * The CRT filter: scanlines, an aperture mask and a vignette laid over the frame it is in (crt.css). It takes no input, so
  * clicks still reach the room beneath. The rows and the mask's period are set from the frame's size in device pixels.
  */
 export function CrtOverlay({ on }: { on: boolean }) {

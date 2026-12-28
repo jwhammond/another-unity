@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @vitest-environment happy-dom
+import { existsSync, readFileSync } from 'node:fs';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -689,5 +690,59 @@ describe('the CRT filter', () => {
     // (with a window up, the overlay still comes after it)
     act(() => store.set({ message: 'A made-up note.' }));
     expect(root.querySelector('.au-hud')!.lastElementChild?.classList.contains('au-crt')).toBe(true);
+  });
+
+  it('lays the CRT filter over a crt scene with the setting off', () => {
+    const { store, input, root } = setup();
+    const settings: SettingsPort = { ...consolePort(store), get: () => ({ ...structuredClone(DEFAULT_SETTINGS as Settings), crt: false }) };
+    act(() => render(<GameUi ui={{ store, input: () => input, settings }} />, root));
+    expect(root.querySelector('.au-crt')).toBeNull();
+    act(() => store.set({ sceneFilter: 'crt' }));
+    expect(root.querySelector('.au-crt')).not.toBeNull();
+    act(() => store.set({ sceneFilter: 'none' }));
+    expect(root.querySelector('.au-crt')).toBeNull();
+  });
+});
+
+describe('during a cutscene', () => {
+  const caption = { caption: { text: 'Stardate', style: 'plain' as const }, card: null, fade: null };
+  const card = { caption: null, card: { lines: ['Chapter One'], style: 'plain' as const }, fade: null };
+
+  it("hides the held item's name, as the action line: input is locked", () => {
+    const { root, store } = setup();
+    act(() => store.set({ mode: 'use', held: 'tricorder' }));
+    expect(root.querySelector('.au-held')?.textContent).toBe('Tricorder');
+    act(() => store.set({ cutscene: caption }));
+    expect(root.querySelector('.au-held')).toBeNull();
+    expect(root.querySelector('.au-action')).toBeNull();
+    act(() => store.set({ cutscene: null }));
+    expect(root.querySelector('.au-held')?.textContent).toBe('Tricorder');
+  });
+
+  // (happy-dom neither cascades a style sheet nor matches `~`: cutscene.css's rule is read, and its `A ~ B` selectors matched here)
+  const css = readFileSync([`${process.cwd()}/engine/src/ui/cutscene.css`, `${process.cwd()}/src/ui/cutscene.css`].find(existsSync)!, 'utf8');
+  const lift = /([^{}/]+)\{\s*z-index: 2;\s*\}/.exec(css)![1]!.split(',').map(sel => sel.trim().split(/\s*~\s*/) as [string, string]);
+  const lifted = (el: Element) => lift.some(([before, sel]) => {
+    if (!el.matches(sel)) return false;
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) if (p.matches(before)) return true;
+    return false;
+  });
+
+  it('lifts the line, the log, a window and a notice over a caption as over a card (cutscene.css)', () => {
+    const { root, store } = setup();
+    act(() => {
+      store.say({ who: 'picard', name: 'Picard', text: 'Engage.' });
+      store.set({ panel: 'transcript', message: 'A made-up note.' });
+      void store.ask<number>({ kind: 'choice', question: 'Go?', options: ['Yes', 'No'] });
+    });
+    const over = () => ['.au-subtitle', '.au-panel', '.au-dialog', '.au-message'].map(sel => lifted(root.querySelector(sel)!));
+    // (with no cutscene, they stack as before)
+    expect(over()).toEqual([false, false, false, false]);
+    act(() => store.set({ cutscene: caption }));
+    expect(over()).toEqual([true, true, true, true]);
+    act(() => store.set({ cutscene: card }));
+    expect(over()).toEqual([true, true, true, true]);
+    // (a film's window is the theatre's, not lifted: base.css)
+    expect(lift.some(([, sel]) => sel.includes(':not(.au-movie)'))).toBe(true);
   });
 });

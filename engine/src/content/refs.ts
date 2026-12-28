@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cueEffect, isCueFx } from './cutscenes';
 import { parseConversationString } from './talkString';
-import { ACTOR, ANYONE, CURRENT, NONE, SHIP, type CombatData, type GameContent, type ObjectDef, type RuleGroup, type StartupActionDef } from './types';
+import { ACTOR, ANYONE, CURRENT, NONE, SHIP, type CombatData, type CueFx, type Effect, type GameContent, type ObjectDef, type RuleGroup, type StartupActionDef } from './types';
 
 type Report = (path: string, message: string) => void;
 
@@ -50,6 +51,7 @@ export function checkRefs(c: GameContent, where: Map<string, string> = new Map()
   checkFloors(c, where, out);
   checkConversations(c, where, out);
   checkAdvice(c, out);
+  checkCutscenes(c, out);
   checkShip(c, out);
   checkCombat(c, out);
   return out;
@@ -60,13 +62,13 @@ function hasMarker(c: GameContent, screen: string | null, marker: string): boole
   return screen === null || c.screens[screen]?.markers[marker] !== undefined;
 }
 
+function checkFlag(c: GameContent, id: string, path: string, report: Report): void {
+  if (!Object.hasOwn(c.flags, id)) report(path, `unknown flag "${id}"`);
+}
+
 function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: string, report: Report): void {
   const isObject = (id: string) => c.objects[id] !== undefined;
   const isScreen = (id: string) => c.screens[id] !== undefined;
-
-  const checkFlag = (id: string, path: string) => {
-    if (!Object.hasOwn(c.flags, id)) report(path, `unknown flag "${id}"`);
-  };
 
   groups.forEach((group, i) => {
     const p = `${path}[${i}]`;
@@ -77,7 +79,7 @@ function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: 
       if (w.near?.at && !hasMarker(c, def.screen, w.near.at)) {
         report(`${p}.when.near.at`, `unknown marker "${w.near.at}" on screen "${def.screen}"`);
       }
-      (w.flags ?? []).forEach((t, j) => checkFlag(t.flag, `${p}.when.flags[${j}].flag`));
+      (w.flags ?? []).forEach((t, j) => checkFlag(c, t.flag, `${p}.when.flags[${j}].flag`, report));
       (w.checks ?? []).forEach((ch, j) => {
         const cp = `${p}.when.checks[${j}]`;
         if ('emptyAt' in ch) {
@@ -96,104 +98,147 @@ function checkGroups(c: GameContent, def: ObjectDef, groups: RuleGroup[], path: 
         }
       });
     }
-
-    group.do.forEach((fx, j) => {
-      const ep = `${p}.do[${j}]`;
-      if ('alter' in fx) {
-        const a = fx.alter;
-        if (a.object !== ANYONE && !isObject(a.object)) {
-          report(`${ep}.alter.object`, `unknown object "${a.object}"`);
-          return;
-        }
-        // (whoever is acting, or an object off-screen, finds its marker on the current screen at run time)
-        const screen = a.object === ANYONE ? null : c.objects[a.object].screen;
-        if (a.at && !hasMarker(c, screen, a.at)) report(`${ep}.alter.at`, `unknown marker "${a.at}" on screen "${screen}"`);
-        if (a.talk !== undefined) checkTalkString(c, a.talk, `${ep}.alter.talk`, report);
-        if (a.converseNow !== undefined) checkTalkString(c, a.converseNow, `${ep}.alter.converseNow`, report);
-      } else if ('path' in fx) {
-        for (const region of [...(fx.path.enable ?? []), ...(fx.path.disable ?? [])]) {
-          if (def.screen !== null && c.screens[def.screen]?.regions?.[region] === undefined) {
-            report(`${ep}.path`, `unknown region "${region}" on screen "${def.screen}"`);
-          }
-        }
-      } else if ('trigger' in fx) {
-        if (!c.triggers.some(t => t.id === fx.trigger.id)) report(`${ep}.trigger.id`, `unknown trigger "${fx.trigger.id}"`);
-      } else if ('screen' in fx) {
-        const s = fx.screen;
-        // ($current's entrance is looked up on whichever screen the team is on, when it runs)
-        if (s.to !== SHIP && s.to !== CURRENT) {
-          if (!isScreen(s.to)) report(`${ep}.screen.to`, `unknown screen "${s.to}"`);
-          else if (s.entrance !== undefined && !hasMarker(c, s.to, s.entrance)) {
-            report(`${ep}.screen.entrance`, `unknown marker "${s.entrance}" on screen "${s.to}"`);
-          }
-        }
-      } else if ('say' in fx) {
-        if (!isObject(fx.say.who)) report(`${ep}.say.who`, `unknown object "${fx.say.who}"`);
-      } else if ('describe' in fx) {
-        if (!isObject(fx.describe.object)) report(`${ep}.describe.object`, `unknown object "${fx.describe.object}"`);
-      } else if ('converse' in fx) {
-        if (!c.conversations[fx.converse.conversation]) {
-          report(`${ep}.converse.conversation`, `unknown conversation "${fx.converse.conversation}"`);
-        }
-      } else if ('act' in fx) {
-        const a = fx.act;
-        if (a.object !== undefined && a.object !== ANYONE && !isObject(a.object)) report(`${ep}.act.object`, `unknown object "${a.object}"`);
-        if (a.other !== undefined && !isObject(a.other)) report(`${ep}.act.other`, `unknown object "${a.other}"`);
-        // (any object may act for a script, as getWalker allows: unity.cpp:876-886)
-        if (a.who !== undefined && a.who !== ANYONE && a.who !== ACTOR && a.who !== NONE && !isObject(a.who)) report(`${ep}.act.who`, `unknown object "${a.who}"`);
-        if (a.at !== undefined && !hasMarker(c, def.screen, a.at)) report(`${ep}.act.at`, `unknown marker "${a.at}" on screen "${def.screen}"`);
-      } else if ('react' in fx) {
-        const r = fx.react;
-        if (typeof r.who === 'object' && !isObject(r.who.object)) report(`${ep}.react.who.object`, `unknown object "${r.who.object}"`);
-        const d = r.do;
-        if (typeof d === 'object' && 'beamIn' in d && !hasMarker(c, def.screen, d.beamIn)) {
-          report(`${ep}.react.do.beamIn`, `unknown marker "${d.beamIn}" on screen "${def.screen}"`);
-        }
-        if (typeof d === 'object' && 'beamTo' in d) {
-          const screen = d.beamTo.screen ?? def.screen;
-          if (d.beamTo.screen !== undefined && !isScreen(d.beamTo.screen)) report(`${ep}.react.do.beamTo.screen`, `unknown screen "${d.beamTo.screen}"`);
-          else if (!hasMarker(c, screen, d.beamTo.entrance)) {
-            report(`${ep}.react.do.beamTo.entrance`, `unknown marker "${d.beamTo.entrance}" on screen "${screen}"`);
-          }
-        }
-      } else if ('beam' in fx) {
-        if (fx.beam.to !== null && !isScreen(fx.beam.to)) report(`${ep}.beam.to`, `unknown screen "${fx.beam.to}"`);
-      } else if ('advice' in fx) {
-        const a = fx.advice;
-        if (a.id !== undefined && !c.advice[a.id]) report(`${ep}.advice.id`, `unknown advice "${a.id}"`);
-        if (a.screen !== undefined && !isScreen(a.screen)) report(`${ep}.advice.screen`, `unknown screen "${a.screen}"`);
-      } else if ('startup' in fx) {
-        const st = fx.startup;
-        if (!isScreen(st.screen)) report(`${ep}.startup.screen`, `unknown screen "${st.screen}"`);
-        else if (st.action) checkStartupAction(c, st.screen, st.action, `${ep}.startup.action`, report);
-      } else if ('awayFlags' in fx) {
-        const s = fx.awayFlags.screen;
-        if (s !== undefined && !isScreen(s)) report(`${ep}.awayFlags.screen`, `unknown screen "${s}"`);
-      } else if ('communicate' in fx) {
-        const h = fx.communicate;
-        if (h.from !== undefined && !isObject(h.from)) report(`${ep}.communicate.from`, `unknown object "${h.from}"`);
-        if (h.conversation !== undefined && !c.conversations[h.conversation]) {
-          report(`${ep}.communicate.conversation`, `unknown conversation "${h.conversation}"`);
-        } else if (h.conversation !== undefined && !c.conversations[h.conversation].ship) {
-          // (every hail is a conversation on the ship, object.cpp:1874-1877)
-          report(`${ep}.communicate.conversation`, `"${h.conversation}" is not a ship conversation`);
-        }
-      } else if ('ship' in fx) {
-        const u = 'universe' in fx.ship ? fx.ship.universe : undefined;
-        if (u && !isObject(u.object)) report(`${ep}.ship.universe.object`, `unknown object "${u.object}"`);
-      } else if ('flag' in fx) {
-        const f = fx.flag;
-        if ('set' in f) checkFlag(f.set, `${ep}.flag.set`);
-        else if ('clear' in f) checkFlag(f.clear, `${ep}.flag.clear`);
-        else {
-          checkFlag(f.add.flag, `${ep}.flag.add.flag`);
-          if (c.flags[f.add.flag]?.kind === 'bool') report(`${ep}.flag.add.flag`, `"${f.add.flag}" is a bool flag: set or clear it`);
-        }
-      } else if ('choose' in fx) {
-        fx.choose.options.forEach((option, k) => checkGroups(c, def, option.do, `${ep}.choose.options[${k}].do`, report));
-      }
-    });
+    group.do.forEach((fx, j) => checkEffect(c, def, fx, `${p}.do[${j}]`, report));
   });
+}
+
+/** One effect's references; `def` is whose it is, for the screen its markers and regions are on. */
+function checkEffect(c: GameContent, def: ObjectDef, fx: Effect, ep: string, report: Report): void {
+  const isObject = (id: string) => c.objects[id] !== undefined;
+  const isScreen = (id: string) => c.screens[id] !== undefined;
+
+  if ('alter' in fx) {
+    const a = fx.alter;
+    if (a.object !== ANYONE && !isObject(a.object)) {
+      report(`${ep}.alter.object`, `unknown object "${a.object}"`);
+      return;
+    }
+    // (whoever is acting, or an object off-screen, finds its marker on the current screen at run time)
+    const screen = a.object === ANYONE ? null : c.objects[a.object].screen;
+    if (a.at && !hasMarker(c, screen, a.at)) report(`${ep}.alter.at`, `unknown marker "${a.at}" on screen "${screen}"`);
+    if (a.talk !== undefined) checkTalkString(c, a.talk, `${ep}.alter.talk`, report);
+    if (a.converseNow !== undefined) checkTalkString(c, a.converseNow, `${ep}.alter.converseNow`, report);
+  } else if ('path' in fx) {
+    for (const region of [...(fx.path.enable ?? []), ...(fx.path.disable ?? [])]) {
+      if (def.screen !== null && c.screens[def.screen]?.regions?.[region] === undefined) {
+        report(`${ep}.path`, `unknown region "${region}" on screen "${def.screen}"`);
+      }
+    }
+  } else if ('trigger' in fx) {
+    if (!c.triggers.some(t => t.id === fx.trigger.id)) report(`${ep}.trigger.id`, `unknown trigger "${fx.trigger.id}"`);
+  } else if ('screen' in fx) {
+    const s = fx.screen;
+    // ($current's entrance is looked up on whichever screen the team is on, when it runs)
+    if (s.to !== SHIP && s.to !== CURRENT) {
+      if (!isScreen(s.to)) report(`${ep}.screen.to`, `unknown screen "${s.to}"`);
+      else if (s.entrance !== undefined && !hasMarker(c, s.to, s.entrance)) {
+        report(`${ep}.screen.entrance`, `unknown marker "${s.entrance}" on screen "${s.to}"`);
+      }
+    }
+  } else if ('say' in fx) {
+    if (!isObject(fx.say.who)) report(`${ep}.say.who`, `unknown object "${fx.say.who}"`);
+  } else if ('describe' in fx) {
+    if (!isObject(fx.describe.object)) report(`${ep}.describe.object`, `unknown object "${fx.describe.object}"`);
+  } else if ('converse' in fx) {
+    if (!c.conversations[fx.converse.conversation]) {
+      report(`${ep}.converse.conversation`, `unknown conversation "${fx.converse.conversation}"`);
+    }
+  } else if ('act' in fx) {
+    const a = fx.act;
+    if (a.object !== undefined && a.object !== ANYONE && !isObject(a.object)) report(`${ep}.act.object`, `unknown object "${a.object}"`);
+    if (a.other !== undefined && !isObject(a.other)) report(`${ep}.act.other`, `unknown object "${a.other}"`);
+    // (any object may act for a script, as getWalker allows: unity.cpp:876-886)
+    if (a.who !== undefined && a.who !== ANYONE && a.who !== ACTOR && a.who !== NONE && !isObject(a.who)) report(`${ep}.act.who`, `unknown object "${a.who}"`);
+    if (a.at !== undefined && !hasMarker(c, def.screen, a.at)) report(`${ep}.act.at`, `unknown marker "${a.at}" on screen "${def.screen}"`);
+  } else if ('react' in fx) {
+    const r = fx.react;
+    if (typeof r.who === 'object' && !isObject(r.who.object)) report(`${ep}.react.who.object`, `unknown object "${r.who.object}"`);
+    const d = r.do;
+    if (typeof d === 'object' && 'beamIn' in d && !hasMarker(c, def.screen, d.beamIn)) {
+      report(`${ep}.react.do.beamIn`, `unknown marker "${d.beamIn}" on screen "${def.screen}"`);
+    }
+    if (typeof d === 'object' && 'beamTo' in d) {
+      const screen = d.beamTo.screen ?? def.screen;
+      if (d.beamTo.screen !== undefined && !isScreen(d.beamTo.screen)) report(`${ep}.react.do.beamTo.screen`, `unknown screen "${d.beamTo.screen}"`);
+      else if (!hasMarker(c, screen, d.beamTo.entrance)) {
+        report(`${ep}.react.do.beamTo.entrance`, `unknown marker "${d.beamTo.entrance}" on screen "${screen}"`);
+      }
+    }
+  } else if ('beam' in fx) {
+    if (fx.beam.to !== null && !isScreen(fx.beam.to)) report(`${ep}.beam.to`, `unknown screen "${fx.beam.to}"`);
+  } else if ('advice' in fx) {
+    const a = fx.advice;
+    if (a.id !== undefined && !c.advice[a.id]) report(`${ep}.advice.id`, `unknown advice "${a.id}"`);
+    if (a.screen !== undefined && !isScreen(a.screen)) report(`${ep}.advice.screen`, `unknown screen "${a.screen}"`);
+  } else if ('startup' in fx) {
+    const st = fx.startup;
+    if (!isScreen(st.screen)) report(`${ep}.startup.screen`, `unknown screen "${st.screen}"`);
+    else if (st.action) checkStartupAction(c, st.screen, st.action, `${ep}.startup.action`, report);
+  } else if ('awayFlags' in fx) {
+    const s = fx.awayFlags.screen;
+    if (s !== undefined && !isScreen(s)) report(`${ep}.awayFlags.screen`, `unknown screen "${s}"`);
+  } else if ('communicate' in fx) {
+    const h = fx.communicate;
+    if (h.from !== undefined && !isObject(h.from)) report(`${ep}.communicate.from`, `unknown object "${h.from}"`);
+    if (h.conversation !== undefined && !c.conversations[h.conversation]) {
+      report(`${ep}.communicate.conversation`, `unknown conversation "${h.conversation}"`);
+    } else if (h.conversation !== undefined && !c.conversations[h.conversation].ship) {
+      // (every hail is a conversation on the ship, object.cpp:1874-1877)
+      report(`${ep}.communicate.conversation`, `"${h.conversation}" is not a ship conversation`);
+    }
+  } else if ('ship' in fx) {
+    const u = 'universe' in fx.ship ? fx.ship.universe : undefined;
+    if (u && !isObject(u.object)) report(`${ep}.ship.universe.object`, `unknown object "${u.object}"`);
+  } else if ('flag' in fx) {
+    const f = fx.flag;
+    if ('set' in f) checkFlag(c, f.set, `${ep}.flag.set`, report);
+    else if ('clear' in f) checkFlag(c, f.clear, `${ep}.flag.clear`, report);
+    else {
+      checkFlag(c, f.add.flag, `${ep}.flag.add.flag`, report);
+      if (c.flags[f.add.flag]?.kind === 'bool') report(`${ep}.flag.add.flag`, `"${f.add.flag}" is a bool flag: set or clear it`);
+    }
+  } else if ('cutscene' in fx) {
+    if (!Object.hasOwn(c.cutscenes ?? {}, fx.cutscene)) report(`${ep}.cutscene`, `unknown cutscene "${fx.cutscene}"`);
+  } else if ('choose' in fx) {
+    fx.choose.options.forEach((option, k) => checkGroups(c, def, option.do, `${ep}.choose.options[${k}].do`, report));
+  }
+}
+
+function checkCutscenes(c: GameContent, out: string[]): void {
+  for (const cs of Object.values(c.cutscenes ?? {})) {
+    const report: Report = (path, message) => out.push(`cutscenes/${cs.id}.yaml: ${path}: ${message}`);
+    const screen = c.screens[cs.screen] ? cs.screen : null;
+    if (screen === null) report('screen', `unknown screen "${cs.screen}"`);
+    // (effect cues are checked as the rules of something standing on the cutscene's screen)
+    const owner: ObjectDef = { id: cs.id, name: cs.id, screen };
+    cs.cues.forEach((cue, i) => {
+      const path = `cues[${i}].do`;
+      const fx = cueEffect(cue.do);
+      if (fx) checkEffect(c, owner, fx, path, report);
+      if (isCueFx(cue.do)) checkCueFx(c, screen, cue.do, path, report);
+    });
+  }
+}
+
+function checkCueFx(c: GameContent, screen: string | null, fx: CueFx, path: string, report: Report): void {
+  const object = (at: string, id: string) => {
+    if (!c.objects[id]) report(`${path}.${at}`, `unknown object "${id}"`);
+  };
+  const marker = (at: string, name: string) => {
+    if (!hasMarker(c, screen, name)) report(`${path}.${at}`, `unknown marker "${name}" on screen "${screen}"`);
+  };
+  if ('walk' in fx) {
+    object('walk.who', fx.walk.who);
+    if (typeof fx.walk.to === 'string') marker('walk.to', fx.walk.to);
+  } else if ('anim' in fx) {
+    object('anim.who', fx.anim.who);
+  } else if ('fire' in fx) {
+    object('fire.who', fx.fire.who);
+    object('fire.at', fx.fire.at);
+  } else if ('beam' in fx) {
+    object('beam.who', fx.beam.who);
+    if (fx.beam.at !== undefined) marker('beam.at', fx.beam.at);
+  }
 }
 
 /** A talk string that starts a conversation ("@…", or "1@…" in an alter) must name one that exists. */

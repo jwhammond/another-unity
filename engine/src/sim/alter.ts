@@ -16,6 +16,7 @@ export async function alter(world: World, a: AlterFx, ctx: ActionContext): Promi
   // (this stops the rest of the results)
   if (!o) return R.FAILOTHER;
   const here = world.state.screen;
+  const progress = world.state.routes?.[id];
 
   if (a.at !== undefined) {
     // (moving an object stops its walk: object.cpp:1304)
@@ -32,7 +33,12 @@ export async function alter(world: World, a: AlterFx, ctx: ActionContext): Promi
         o.pos = to.toWorld(px.x, px.y);
       }
     }
+    // (and its route, which would walk it off again)
+    if (progress) progress.stopped = true;
   }
+
+  if (progress && a.route === false) progress.stopped = true;
+  if (progress && a.route === true) delete progress.stopped;
 
   if (a.universe) world.applyShipEffect({ universe: { object: id, ...a.universe } });
 

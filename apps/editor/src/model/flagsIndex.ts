@@ -4,7 +4,7 @@ import type { FlagDef, FlagFx, GameContent } from '@another-unity/engine';
 import { ruleGroups, ruleSources } from './rules';
 
 export interface FlagRef {
-  kind: 'object' | 'conversation' | 'trigger';
+  kind: 'object' | 'conversation' | 'cutscene' | 'trigger';
   id: string;
   label: string;
 }

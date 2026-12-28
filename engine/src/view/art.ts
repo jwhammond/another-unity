@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { CanvasTexture, LinearFilter, NearestFilter, SRGBColorSpace, Texture, TextureLoader, type Object3D } from 'three';
+import { CanvasTexture, LinearFilter, NearestFilter, SRGBColorSpace, Texture, TextureLoader, type DataTexture, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AssetIndex } from './assets';
+import { frontTexture } from './front';
+import { frontFromGrey } from './frontRows';
+import { decodeGrey16 } from './grey16';
 import type { PresentationConfig } from './package';
 import type { LayerStrip } from './layerAnim';
 import type { BeamColours, Muzzle } from './phaserFx';
@@ -12,9 +15,13 @@ import { textureLedger } from './textureMemory';
 export interface RoomArtUrls {
   plate?: string;
   depth?: string;
+  /** The front map (Plan 39): per-pixel depth. */
+  front?: string;
   normal?: string;
   gltf?: string;
   masks?: MaskUrl[];
+  /** The doors a `doors` transition closes (Plan 45). */
+  doorPanel?: string;
 }
 /** One occlusion layer: its image's URL, where the original draws it ([x, y, w, h]) and the row it is sorted by. */
 export interface MaskUrl {
@@ -58,6 +65,8 @@ export interface CardAnim {
   anchor: [number, number];
   /** Milliseconds each frame shows. */
   delays: number[];
+  /** Metres of ground one cycle covers: a walk or run with it steps by distance (CardPlayer.travel). */
+  stride?: number;
   loop: boolean;
   /** The animation it falls into when it ends. */
   next?: number;
@@ -121,7 +130,7 @@ export function artFromPresentation(config: PresentationConfig, assets: AssetInd
   const rooms = new Map<string, RoomArtUrls>();
   for (const [screen, r] of Object.entries(config.art.rooms)) {
     const urls: RoomArtUrls = {};
-    for (const key of ['plate', 'depth', 'normal', 'gltf'] as const) {
+    for (const key of ['plate', 'depth', 'front', 'normal', 'gltf', 'doorPanel'] as const) {
       const url = resolve(r[key]);
       if (url !== undefined) urls[key] = url;
     }
@@ -163,7 +172,7 @@ export function artFromPresentation(config: PresentationConfig, assets: AssetInd
       const anims: Record<number, CardAnim> = {};
       for (const [index, a] of Object.entries(c.anims)) {
         const animUrl = resolve(a.image);
-        if (animUrl !== undefined) anims[Number(index)] = { url: animUrl, frames: a.frames, ...(a.columns !== undefined ? { columns: a.columns } : {}), ...(a.scale !== undefined ? { scale: a.scale } : {}), cell: a.cell, anchor: a.anchor, delays: a.delays, loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}), ...(a.hand !== undefined ? { hand: a.hand } : {}) };
+        if (animUrl !== undefined) anims[Number(index)] = { url: animUrl, frames: a.frames, ...(a.columns !== undefined ? { columns: a.columns } : {}), ...(a.scale !== undefined ? { scale: a.scale } : {}), cell: a.cell, anchor: a.anchor, delays: a.delays, ...(a.stride !== undefined ? { stride: a.stride } : {}), loop: a.loop, ...(a.next !== undefined ? { next: a.next } : {}), ...(a.hand !== undefined ? { hand: a.hand } : {}) };
       }
       return {
         url, frames: c.frames, anchor: c.anchor,
@@ -223,6 +232,8 @@ export interface ArtLoaders {
   /** `color` is true for what is looked at (plates, cards), false for data (depth, normal). */
   texture(url: string, color: boolean): Promise<Texture>;
   model(url: string): Promise<Object3D>;
+  /** A room's front map (default: loadFrontMap). */
+  front?(url: string): Promise<DataTexture>;
   /** A mask's alpha at w x h (tests give their own); maskAlpha if absent. */
   alpha?(texture: Texture, w: number, h: number): Uint8Array | null;
 }
@@ -284,6 +295,13 @@ export function canvasSurface(width: number, height: number, name: string): Laye
   };
 }
 
+/** A front map's 16-bit PNG, fetched and decoded here (a canvas would cut it to 8 bits), as a texture of rows. */
+export async function loadFrontMap(url: string): Promise<DataTexture> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return frontTexture(frontFromGrey(await decodeGrey16(new Uint8Array(await response.arrayBuffer()))));
+}
+
 export const defaultLoaders: ArtLoaders = {
   page: fetchPage,
   surface: canvasSurface,
@@ -343,18 +361,21 @@ export function pixelLoaders(base: ArtLoaders): ArtLoaders {
 export interface RoomArt {
   plate: Texture | null;
   depth: Texture | null;
+  front: DataTexture | null;
   normal: Texture | null;
   model: Object3D | null;
   /** The ones that loaded (a mask that fails warns and is left out). */
   masks: RoomMask[];
+  /** The doors a `doors` transition closes (Plan 45): a colour texture. */
+  doorPanel: Texture | null;
 }
 
-export const noArt = (): RoomArt => ({ plate: null, depth: null, normal: null, model: null, masks: [] });
+export const noArt = (): RoomArt => ({ plate: null, depth: null, front: null, normal: null, model: null, masks: [], doorPanel: null });
 
 /** Loads what's there; each layer that fails warns and is null (R9). */
 export async function loadRoomArt(urls: RoomArtUrls, loaders: ArtLoaders, warn: (message: string) => void, onItem?: (done: number, total: number) => void): Promise<RoomArt> {
   // (the files there are to load, and how many have been: `onItem` is how a loading screen sees inside this one await)
-  const total = [urls.plate, urls.depth, urls.normal, urls.gltf].filter(u => u !== undefined).length + (urls.masks?.length ?? 0) + (urls.masks ?? []).reduce((n, m) => n + Object.keys(m.strips ?? {}).length, 0);
+  const total = [urls.plate, urls.depth, urls.front, urls.normal, urls.gltf, urls.doorPanel].filter(u => u !== undefined).length + (urls.masks?.length ?? 0) + (urls.masks ?? []).reduce((n, m) => n + Object.keys(m.strips ?? {}).length, 0);
   let done = 0;
   const attempt = async <T>(what: string, url: string | undefined, load: (u: string) => Promise<T>): Promise<T | null> => {
     if (url === undefined) return null;
@@ -410,21 +431,25 @@ export async function loadRoomArt(urls: RoomArtUrls, loaders: ArtLoaders, warn: 
     }));
     return { object: m.object, texture, rect: m.rect, depth: m.depth, ...(m.card ? { card: true } : {}), ...(m.aim ? { aim: m.aim } : {}), ...(m.home ? { home: m.home } : {}), ...(m.talk ? { talk: m.talk } : {}), ...(m.anim !== undefined ? { anim: m.anim } : {}), ...(Object.keys(loadedStrips).length > 0 ? { strips: loadedStrips } : {}), alpha: (loaders.alpha ?? maskAlpha)(texture, Math.round(m.rect[2]), Math.round(m.rect[3])) };
   };
-  const [plate, depth, normal, model, masks] = await Promise.all([
+  const [plate, depth, front, normal, model, masks, doorPanel] = await Promise.all([
     attempt('plate', urls.plate, u => loaders.texture(u, true)),
     attempt('depth map', urls.depth, u => loaders.texture(u, false)),
+    attempt('front map', urls.front, u => (loaders.front ?? loadFrontMap)(u)),
     attempt('normal map', urls.normal, u => loaders.texture(u, false)),
     attempt('art model', urls.gltf, u => loaders.model(u)),
     Promise.all((urls.masks ?? []).map(loadMask)).then(all => all.filter((m): m is RoomMask => m !== null)),
+    attempt('door panel', urls.doorPanel, u => loaders.texture(u, true)),
   ]);
-  return { plate, depth, normal, model, masks };
+  return { plate, depth, front, normal, model, masks, doorPanel };
 }
 
 /** Frees the GPU side of a room's art: its textures, and the model's geometry, materials and textures. */
 export function disposeRoomArt(art: RoomArt): void {
   art.plate?.dispose();
   art.depth?.dispose();
+  art.front?.dispose();
   art.normal?.dispose();
+  art.doorPanel?.dispose();
   const freed = new Set<Texture>();
   for (const m of art.masks) {
     m.texture.dispose();

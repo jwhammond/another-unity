@@ -348,6 +348,19 @@ describe('the animations', () => {
     expect(withStride(animJobs(), undefined)).toEqual(animJobs());
   });
 
+  it('gives each walk and run the stride its delays are paced by', () => {
+    const jobs = withStride(animJobs(), 1.8, 2.5);
+    expect(jobs.filter(j => j.action === 'walk').every(j => j.stride === 1.8)).toBe(true);
+    expect(jobs.filter(j => j.action === 'rifle_walk').every(j => j.stride === 1.8)).toBe(true);
+    expect(jobs.filter(j => j.action === 'run').every(j => j.stride === 2.5)).toBe(true);
+    const others = jobs.filter(j => !['walk', 'rifle_walk', 'run'].includes(j.action));
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every(j => j.stride === undefined)).toBe(true);
+    const runs = withStride(animJobs(), 1.8).filter(j => j.action === 'run');
+    expect(runs.length).toBeGreaterThan(0);
+    expect(runs.every(j => j.stride === undefined)).toBe(true);
+  });
+
   it('motion.yaml names a loop in a pinned clip for the walk, the idle, the talk and the run', () => {
     const m = loadMotion();
     expect(Object.keys(m.clips).sort()).toEqual(['idle', 'run', 'talk', 'walk']);
@@ -447,6 +460,13 @@ describe('the card in a game', () => {
     expect(card.pixelHeight).toBe(RENDER.cell[1] / RENDER.scale);
     expect(Object.keys(card.anims)).toHaveLength(animJobs().length);
     expect(card.anims['3']).toMatchObject({ image: 'art/cards/captain/3.webp', frames: 8, scale: 2, cell: RENDER.cell, anchor: [0.5, RENDER.feet], loop: true });
+  });
+
+  it("writes a walk's stride into the card, which the engine's presentation.yaml accepts", () => {
+    const entry = rebase(cardEntry(withStride(animJobs(), 1.8), '.'), 'art/cards/captain');
+    expect(entry.anims['0']!.stride).toBe(1.8);
+    expect('stride' in entry.anims[String(STILL_ANIM)]!).toBe(false);
+    expect(parsePresentation(withCards('{}\n', { captain: entry })).art.cards.captain!.anims!['0']!.stride).toBe(1.8);
   });
 
   it('withCards keeps the rest of presentation.yaml and its comments, and writes block YAML into a new game\'s {}', () => {

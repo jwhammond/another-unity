@@ -72,6 +72,7 @@ export function MapScreen(): JSX.Element | null {
             plate={plate}
             onOpen={() => select({ tab: 'scene', scene: selected })}
             onPlay={entry ? () => void play(playUrl(c.id, selected, entry, undefined, playTeam(c, state.selection.team))) : undefined}
+            onCutscene={cutscene => select({ tab: 'timeline', cutscene })}
           />
         )}
       </div>

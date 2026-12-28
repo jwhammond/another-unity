@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
 import { parseGame } from '../content/parse';
 import { AssetIndex } from './assets';
 import { makeGame } from '../testing/fixture';
 import type { GameContent } from '../content/types';
-import { arrivalMovie, introPiece, loopFor, musicFor, packageFromGlobs, packageFromStrings, parsePresentation, screenAudio } from './package';
+import { arrivalMovie, introPiece, loopFor, musicFor, packageFromGlobs, packageFromStrings, parsePresentation, SCENE_FILTERS, sceneFilter, screenAudio } from './package';
 import { VoiceTable } from './voices';
 
 const BASE = '../games/mini/';
@@ -79,6 +80,11 @@ describe('presentation.art', () => {
     expect(() => parsePresentation('art:\n  rooms:\n    w.s01:\n      masks: [{ object: w.m, image: a, rect: [1, 2, 3, 4], depth: 5, z: 1 }]\n')).toThrow();
     expect(() => parsePresentation('art: { extra: 1 }\n')).toThrow();
   });
+  it('takes a room\'s front map (Plan 39), a path only', () => {
+    const c = parsePresentation('art:\n  rooms:\n    away.landing: { front: art/rooms/away/landing/front.png }\n');
+    expect(c.art.rooms['away.landing']).toEqual({ front: 'art/rooms/away/landing/front.png', masks: [] });
+    expect(() => parsePresentation('art:\n  rooms:\n    away.landing: { front: 3 }\n')).toThrow();
+  });
   it('parses the admin console\'s pictures (art admin publish), and refuses one without SETTINGS', () => {
     const admin = 'art:\n  admin:\n    scale: 4\n    frames: [art/admin/frame0.webp]\n    buttons: { yes: art/admin/yes.webp }\n    final: art/admin/final.webp\n';
     const c = parsePresentation(`${admin}    settings: art/admin/settings.webp\n    settingsLit: art/admin/settingsLit.webp\n    tabs: { tabGame: art/admin/tabGame.webp }\n`);
@@ -96,6 +102,23 @@ describe('presentation.art', () => {
     expect(() => parsePresentation('art:\n  cards:\n    picard: { image: a, anims: { "1": { image: a, frames: 0, cell: [1, 1], anchor: [0, 0], delays: [] } } }\n')).toThrow();
     expect(() => parsePresentation('art:\n  cards:\n    picard: { image: a, pixelHeight: 0 }\n')).toThrow();
     expect(() => parsePresentation('art:\n  cards:\n    picard: { image: a, anims: { "1": { image: a, frames: 1, cell: [1, 1], anchor: [0, 0], delays: [1], z: 1 } } }\n')).toThrow();
+  });
+
+  it('reads a scene\'s filter and door panel', () => {
+    const p = parsePresentation('art:\n  rooms:\n    room:\n      filter: film\n      doorPanel: art/rooms/w/room/doors.png\n');
+    expect(p.art.rooms.room).toEqual({ filter: 'film', doorPanel: 'art/rooms/w/room/doors.png', masks: [] });
+    expect(sceneFilter(p, 'room')).toBe('film');
+    expect(sceneFilter(p, 'hall')).toBe('none');
+    expect(sceneFilter(parsePresentation('art:\n  rooms:\n    room: { filter: crt }\n'), 'room')).toBe('crt');
+    expect(sceneFilter(parsePresentation('art:\n  rooms:\n    room: { plate: art/p.png }\n'), 'room')).toBe('none');
+    expect(() => parsePresentation('art:\n  rooms:\n    room:\n      filter: sepia\n')).toThrow();
+    expect(SCENE_FILTERS).toEqual(['film', 'crt', 'none']);
+  });
+
+  it('reads a walk\'s stride, and refuses one of nothing', () => {
+    const card = (stride: number) => ({ art: { cards: { picard: { image: 's.webp', anims: { 0: { image: 'w.webp', frames: 8, cell: [10, 20], anchor: [0.5, 1], delays: Array(8).fill(100), stride } } } } } });
+    expect(parsePresentation(stringify(card(1.6))).art.cards.picard!.anims['0']!.stride).toBe(1.6);
+    expect(() => parsePresentation(stringify(card(0)))).toThrow();
   });
 });
 

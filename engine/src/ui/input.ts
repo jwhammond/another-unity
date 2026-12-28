@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Vec2, Verb } from '../content/types';
+import { skipCutscene } from '../sim/cutscene';
 import { callShip, COMBADGE_QUESTION } from '../sim/general';
 import { setPhaserSetting } from '../sim/phaser';
 import { ALL_READINGS, tricorderReading } from '../sim/talk';
@@ -38,16 +39,19 @@ export class Input {
   /**
    * Whether a click may become an action now. The original drops input while it is blocked or a dialog is up
    * (unity.cpp:1329-1370); World.act refuses inside an action, so the UI only acts when the world is
-   * idle or only walking (a new command stops the walker).
+   * idle or only walking (a new command stops the walker). A cutscene locks input from its start to its end.
    */
   get canAct(): boolean {
     const s = this.world.state;
-    return this.store.state.dialog === null && !s.awayFlags.inputBlocked && s.onShip === null && this.world.interruptible;
+    return this.store.state.dialog === null && !s.awayFlags.inputBlocked && s.onShip === null && this.world.interruptible && this.world.cutscene === null;
   }
 
-  /** Whether the verb may change: the right button and verb keys do nothing while a dialog is up or input is blocked (unity.cpp:1328-1354). */
+  /**
+   * Whether the verb may change: the right button and verb keys do nothing while a dialog is up or input is blocked (unity.cpp:1328-1354),
+   * nor while a cutscene plays.
+   */
   get canChangeMode(): boolean {
-    return this.store.state.dialog === null && !this.world.state.awayFlags.inputBlocked;
+    return this.store.state.dialog === null && !this.world.state.awayFlags.inputBlocked && this.world.cutscene === null;
   }
 
   get combadgeReady(): boolean {
@@ -179,6 +183,11 @@ export class Input {
     if (key === 'Escape') {
       // (a dialog up answers Escape itself: one press must not also drop the item or close the panel)
       if (this.store.state.dialog !== null) return false;
+      // (a cutscene: Escape skips the whole of it, the line being said too, whatever else is up; Space or a click skips only the line)
+      if (this.world.cutscene !== null) {
+        void skipCutscene(this.world);
+        return true;
+      }
       if (this.store.state.held !== null) {
         this.store.set({ held: null });
         return true;

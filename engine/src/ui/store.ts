@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { ReadingPage } from '../content/types';
+import type { CueStyle, ReadingPage } from '../content/types';
 import type { ScreenTextBox } from '../view/screenTexts';
+import type { SceneFilter } from '../view/package';
 /**
  * The original's four modes. It has no Get mode: things are got by dragging them onto the inventory in Use mode
  * (handleAwayTeamMouseUp, awayteam.cpp:656-676).
@@ -30,6 +31,16 @@ export type Dialog =
   | { kind: 'tricorder'; reading: number; pages: ReadingPage[]; index: number }
   | { kind: 'movie'; title: string; url: string | null };
 
+/**
+ * What a cutscene shows over the room (ui/cutscene.tsx): its caption, its card and its fade. A fade to clear keeps the colour it
+ * fades from and goes to opacity 0.
+ */
+export interface CutsceneView {
+  caption: { text: string; style: CueStyle } | null;
+  card: { lines: string[]; style: CueStyle } | null;
+  fade: { colour: 'black' | 'white'; opacity: 0 | 1; seconds: number } | null;
+}
+
 /** The HUD's panel up. 'admin' is the admin PADD (Plan 32), which stops the game while it is up. */
 export type Panel = 'none' | 'transcript' | 'admin';
 
@@ -57,12 +68,16 @@ export interface UiState {
   revision: number;
   /** The page the admin console opens on, when something other than its own button opened it (the bar's Feedback); it takes it and clears it. */
   adminStart: 'feedback' | null;
+  /** The cutscene playing's caption, card and fade; null while none plays. */
+  cutscene: CutsceneView | null;
+  /** The filter the screen on show is drawn through (Plan 45): 'crt' lays the CRT overlay over it whatever the setting; none aboard the ship. */
+  sceneFilter: SceneFilter;
 }
 
 export const TRANSCRIPT_LIMIT = 200;
 
 const INITIAL: UiState = {
-  mode: 'walk', held: null, dragging: null, hover: null, hoverFloor: false, phaserHover: null, subtitle: null, transcript: [], dialog: null, screenTexts: [], panel: 'none', message: null, revision: 0, adminStart: null,
+  mode: 'walk', held: null, dragging: null, hover: null, hoverFloor: false, phaserHover: null, subtitle: null, transcript: [], dialog: null, screenTexts: [], panel: 'none', message: null, revision: 0, adminStart: null, cutscene: null, sceneFilter: 'none',
 };
 
 /** The overlay's state. The presenter and input controller write it; the Preact components read it. */
@@ -119,7 +134,7 @@ export class UiStore {
   /** For a new world: the old world's question is dropped unanswered, and (unless keepLog) its lines and message go. */
   reset(keepLog = false): void {
     this.pending = null;
-    this.set({ dialog: null, screenTexts: [], subtitle: null, held: null, dragging: null, hover: null, phaserHover: null, panel: 'none', ...(keepLog ? {} : { transcript: [], message: null }) });
+    this.set({ dialog: null, screenTexts: [], subtitle: null, held: null, dragging: null, hover: null, phaserHover: null, panel: 'none', cutscene: null, ...(keepLog ? {} : { transcript: [], message: null }) });
   }
 }
 

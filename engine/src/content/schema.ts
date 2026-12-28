@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { z } from 'zod';
-import { COMBAT_CUE_NAMES, CONSOLE_TEXT_NAMES, SHIP, type CombatCueName, type ConsoleTextName } from './types';
+import { MAX_SCALE, MAX_SCENE_WIDTH } from './projection';
+import { COMBAT_CUE_NAMES, CONSOLE_TEXT_NAMES, CREW_ACTIONS, CREW_POSE_NAMES, CUE_STYLES, CUE_WEAPONS, FADE_TO, SHIP, TRANSITIONS, type CombatCueName, type ConsoleTextName, type CrewAction, type CrewPose } from './types';
 import type {
   AdviceDef,
   AnimFx,
@@ -9,6 +10,8 @@ import type {
   ChoiceOption,
   Condition,
   ConversationDef,
+  CueDo,
+  CutsceneDef,
   Effect,
   FlagDef,
   FlagFx,
@@ -16,6 +19,7 @@ import type {
   ObjectDef,
   PhaserDef,
   ResponseDef,
+  RouteDef,
   RuleGroup,
   ScreenDef,
   ScreenStartupDef,
@@ -90,6 +94,7 @@ export const effectSchema: z.ZodType<Effect> = z.lazy(() => z.union([
       stunned: z.boolean().optional(),
       voice: z.string().optional(),
       timer: z.number().nonnegative().optional(),
+      route: z.boolean().optional(),
       anim: animFxSchema.optional(),
       talk: z.string().optional(),
       sayNow: z.string().min(1).refine(s => !s.startsWith('@'), 'a conversation now is converseNow').optional(),
@@ -114,7 +119,10 @@ export const effectSchema: z.ZodType<Effect> = z.lazy(() => z.union([
       stepIn: z.literal(true).optional(),
       stay: z.literal(true).optional(),
       gameOver: z.number().int().min(0).optional(),
-    }).strict().refine(s => s.to === SHIP || s.entrance !== undefined, 'a screen change needs an entrance'),
+      transition: z.enum(TRANSITIONS).optional(),
+    }).strict()
+      .refine(s => s.to === SHIP || s.entrance !== undefined, 'a screen change needs an entrance')
+      .refine(s => s.to !== SHIP || s.transition === undefined, 'a change to the ship has no transition'),
     ...stop,
   }).strict(),
   z.object({ say: z.object({ who: id, text: z.string(), voice: z.string().optional() }).strict(), ...stop }).strict(),
@@ -188,6 +196,7 @@ export const effectSchema: z.ZodType<Effect> = z.lazy(() => z.union([
   z.object({ restartTimers: z.literal(true), ...stop }).strict(),
   z.object({ missing: z.object({ kind: z.enum(['conversation', 'object', 'movie', 'screen']), id }).strict(), ...stop }).strict(),
   z.object({ ship: shipFxSchema, ...stop }).strict(),
+  z.object({ cutscene: id, ...stop }).strict(),
   z.object({ choose: z.object({ question: z.string(), options: z.tuple([choiceOption, choiceOption]) }).strict(), ...stop }).strict(),
 ]));
 
@@ -195,6 +204,61 @@ export const ruleGroupSchema: z.ZodType<RuleGroup> = z.lazy(() =>
   z.object({ when: conditionSchema.optional(), do: z.array(effectSchema) }).strict());
 
 const verbRules = z.array(ruleGroupSchema).optional();
+
+// (a cue has its time, input is locked, cutscenes don't nest, and a film's dialog would take input back)
+const cueEffectSchema = effectSchema.refine(
+  fx => !('wait' in fx || 'choose' in fx || 'cutscene' in fx || ('play' in fx && fx.play.movie !== undefined)),
+  'a cue can\'t wait, choose, start a cutscene or play a film',
+);
+
+const cuePoint = z.union([id, z.object({ x: z.number(), y: z.number() }).strict()]);
+const cueStyle = z.enum(CUE_STYLES).optional();
+const cueSeconds = z.number().positive().optional();
+
+export const cueDoSchema: z.ZodType<CueDo> = z.union([
+  cueEffectSchema,
+  z.object({ walk: z.object({ who: id, to: cuePoint, speed: z.number().positive().optional() }).strict() }).strict(),
+  z.object({
+    anim: z.object({ who: id, play: z.union([z.number().int().nonnegative(), z.enum(CREW_ACTIONS as [CrewAction, ...CrewAction[]])]) }).strict(),
+  }).strict(),
+  z.object({ fire: z.object({ who: id, at: id, weapon: z.enum(CUE_WEAPONS).optional() }).strict() }).strict(),
+  z.object({
+    beam: z.object({ who: id, in: z.literal(true).optional(), out: z.literal(true).optional(), at: id.optional() }).strict()
+      .refine(b => (b.in === undefined) !== (b.out === undefined), 'a beam cue is one of in and out')
+      .refine(b => b.at === undefined || b.in === true, 'only beaming in has a marker'),
+  }).strict(),
+  z.object({ caption: z.object({ text: z.string(), style: cueStyle, seconds: cueSeconds }).strict() }).strict(),
+  z.object({ card: z.object({ lines: z.array(z.string()).min(1), style: cueStyle, seconds: cueSeconds }).strict() }).strict(),
+  z.object({ pan: z.object({ x: z.number(), seconds: z.number().nonnegative().optional() }).strict() }).strict(),
+  z.object({ fade: z.object({ to: z.enum(FADE_TO), seconds: z.number().nonnegative() }).strict() }).strict(),
+]);
+
+/** cutscenes/<id>.yaml: the id is the file's name. */
+export const cutsceneFileSchema: z.ZodType<Omit<CutsceneDef, 'id'>> = z.object({
+  screen: id,
+  length: z.number().positive(),
+  cues: z.array(z.object({ t: z.number().nonnegative(), do: cueDoSchema }).strict()),
+}).strict().superRefine(({ length, cues }, ctx) => {
+  cues.forEach((cue, i) => {
+    if (cue.t > length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['cues', i, 't'], message: 'a cue is at most the length' });
+  });
+});
+
+// (the actions and poses share names: each once)
+const routeAnims = [...new Set([...CREW_ACTIONS, ...CREW_POSE_NAMES])] as [CrewAction | CrewPose, ...(CrewAction | CrewPose)[]];
+
+export const routeSchema: z.ZodType<RouteDef> = z.object({
+  points: z.array(z.object({
+    x: z.number().int(),
+    y: z.number().int(),
+    wait: z.number().nonnegative().optional(),
+    anim: z.union([z.enum(routeAnims), z.number().int().nonnegative()]).optional(),
+    face: z.number().int().min(0).max(11).optional(),
+  }).strict()).min(1),
+  loop: z.boolean(),
+  speed: z.number().positive().optional(),
+  start: z.number().int().nonnegative().optional(),
+}).strict().refine(r => (r.start ?? 0) < r.points.length, 'a route starts at one of its points');
 
 export const objectDefSchema: z.ZodType<ObjectDef> = z.object({
   id,
@@ -218,8 +282,9 @@ export const objectDefSchema: z.ZodType<ObjectDef> = z.object({
   actionSquare: z.number().int().min(0).max(255).optional(),
   descriptions: z.record(z.object({ text: z.string(), voice: z.string().optional() }).strict()).optional(),
   phaser: z.lazy(() => phaserDefSchema).optional(),
+  route: routeSchema.optional(),
   on: z.object({ use: verbRules, get: verbRules, look: verbRules, timer: verbRules }).strict().optional(),
-}).strict();
+}).strict().refine(o => !(o.crew && o.route), 'a crew member walks where the player sends it: it has no route');
 
 const pixelMetricSchema = z.object({
   kind: z.enum(['perspective', 'flat']),
@@ -228,20 +293,40 @@ const pixelMetricSchema = z.object({
   meanScale: z.number().positive(),
   topY: z.number(),
   metersPerPixel: z.number().positive(),
+  camera: z.object({ focalPx: z.number().positive(), pitch: z.number().gt(-90).lt(90) }).strict().optional(),
+  centerX: z.number().optional(),
   floor: z.array(z.object({
     region: z.string(),
-    points: z.array(z.object({ x: z.number().int(), y: z.number().int(), scale: z.number().int().min(0).max(256) }).strict()),
+    points: z.array(z.object({ x: z.number().int(), y: z.number().int(), scale: z.number().int().min(0).max(MAX_SCALE) }).strict()),
   }).strict()),
 }).strict();
 
 export const screenDefSchema: z.ZodType<ScreenDef> = z.object({
   id,
+  width: z.number().int().min(640).max(MAX_SCENE_WIDTH).optional(),
   markers: z.record(vec2),
   pixelMetric: pixelMetricSchema.optional(),
   regions: z.record(z.boolean()).optional(),
   world: id.optional(),
   startup: z.lazy(() => screenStartupSchema).optional(),
-}).strict();
+}).strict().superRefine(({ width = 640, pixelMetric }, ctx) => {
+  if (width > 640 && pixelMetric?.kind !== 'perspective') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom, path: ['width'],
+      message: 'a wide scene needs a walkable floor\'s perspective scale; a click scene stays 640 wide',
+    });
+    return;
+  }
+  // (the room's camera looks down column width / 2, so the projection has to as well)
+  const wanted = width > 640 ? width / 2 : undefined;
+  if (!pixelMetric || pixelMetric.centerX === wanted) return;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom, path: ['pixelMetric', 'centerX'],
+    message: wanted === undefined
+      ? `centerX is only for a screen whose width is over 640 (width is ${width})`
+      : `centerX must be half the width: ${wanted} for width ${width}`,
+  });
+});
 
 export const triggerDefSchema: z.ZodType<TriggerDef> = z.object({
   id,
@@ -358,6 +443,7 @@ const lineRef = z.object({ conversation: id, situation: z.number().int().min(0) 
 export const gameRulesSchema = z.object({
   talkDistance: z.number().nonnegative().optional(),
   stepIn: z.number().nonnegative().optional(),
+  walkSpeed: z.number().positive().optional(),
   doctor: id.optional(),
   items: z.object({
     phaser: id.optional(),

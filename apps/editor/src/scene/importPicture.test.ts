@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { checkPicture, importItemPicture, importPicture, itemPictureFiles, pictureFiles, presentationText } from './importPicture';
+import { presentationText } from '../model/presentation';
+import { checkPicture, importItemPicture, importPicture, itemPictureFiles, pictureFiles } from './importPicture';
 
 const file = (name: string) => new File([new Uint8Array([1, 2, 3])], name);
 
@@ -13,6 +14,7 @@ describe('picture import', () => {
     expect(send).toHaveBeenCalledWith('art/rooms/away/ruins/plate.png', expect.any(File));
     expect(result).toEqual({
       ok: true,
+      scene: 'away.ruins',
       media: 'art/rooms/away/ruins/plate.png',
       presentationEdit: { path: ['art', 'rooms', 'away.ruins', 'plate'], value: 'art/rooms/away/ruins/plate.png' },
       width: 1000,
@@ -27,6 +29,14 @@ describe('picture import', () => {
     expect(checkPicture(640, 480)).toEqual(['640×480 is not 1280×960']);
   });
 
+  it('warns of a wide picture only that it is not 960 tall or is wider than a scene can be', () => {
+    expect(checkPicture(2048, 960)).toEqual([]);
+    expect(checkPicture(2048, 900)).toEqual(['2048×900 is not 960 tall']);
+    expect(checkPicture(4500, 1000)).toEqual(['4500×1000 is not 960 tall', '4500×1000 is wider than a scene can be (2048 scene pixels)']);
+    expect(checkPicture(4097, 960)).toEqual(['4097×960 is wider than a scene can be (2048 scene pixels)']);
+    expect(checkPicture(4096, 960)).toEqual([]);
+  });
+
   it('pictureFiles names the plate under art/rooms/<world>/<scene>/', () => {
     expect(pictureFiles('away.ruins', 'plate', 'webp')).toEqual({
       media: 'art/rooms/away/ruins/plate.webp',
@@ -35,10 +45,24 @@ describe('picture import', () => {
     expect(pictureFiles('ship.ready-room', 'depth', 'png').media).toBe('art/rooms/ship/ready-room/depth.png');
   });
 
+  it('names a door panel', () => {
+    expect(pictureFiles('away.landing', 'doors', 'png').presentationEdit).toEqual({ path: ['art', 'rooms', 'away.landing', 'doorPanel'], value: 'art/rooms/away/landing/doors.png' });
+  });
+
+  it('checks a door panel as 4:3 whatever its width, as it covers the 640 view', async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, problems: [] });
+    const wide = await importPicture('away.landing', 'doors', file('doors.webp'), { size: async () => ({ width: 2048, height: 960 }), send });
+    expect(send).toHaveBeenCalledWith('art/rooms/away/landing/doors.webp', expect.any(File));
+    expect(wide).toMatchObject({ ok: true, media: 'art/rooms/away/landing/doors.webp', warnings: ['2048×960 is not 4:3', '2048×960 is not 1280×960'] });
+    expect((await importPicture('away.landing', 'doors', file('doors.png'), { size: async () => ({ width: 1280, height: 960 }), send })).warnings).toEqual([]);
+  });
+
   it("refuses a file that isn't a picture the game takes, and passes on the server's refusal", async () => {
     const send = vi.fn().mockResolvedValue({ ok: false, problems: ['no room'] });
     const io = { size: async () => ({ width: 1280, height: 960 }), send };
     expect((await importPicture('away.ruins', 'plate', file('ruins.gif'), io)).problems).toEqual(['ruins.gif: a picture is a .webp, .png or .jpg file']);
+    // (an own key only: "constructor" is no picture)
+    expect((await importPicture('away.ruins', 'plate', file('ruins.constructor'), io)).problems).toEqual(['ruins.constructor: a picture is a .webp, .png or .jpg file']);
     expect(send).not.toHaveBeenCalled();
     const refused = await importPicture('away.ruins', 'depth', file('depth.jpeg'), io);
     expect(send).toHaveBeenCalledWith('art/rooms/away/ruins/depth.jpg', expect.any(File));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ACTOR, ANYONE, type ActFx, type Effect } from '../content/types';
 import { TICKS_PER_SECOND } from './clock';
+import { runCutscene } from './cutscene';
 import { communicate, restartTimerTriggers } from './general';
 import { alter } from './alter';
 import { perform } from './actions';
@@ -143,6 +144,8 @@ export async function runEffect(world: World, fx: Effect, ctx: ActionContext, ke
       throw new Error(`hook ${name} failed: ${message}`, { cause: err });
     }
   }
+
+  if ('cutscene' in fx) return runCutscene(world, fx.cutscene, ctx);
 
   if (!('choose' in fx)) return unhandled(fx);
   const [first, second] = fx.choose.options;

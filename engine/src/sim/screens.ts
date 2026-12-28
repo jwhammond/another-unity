@@ -59,7 +59,10 @@ export async function requestScreen(world: World, s: ScreenFx): Promise<number> 
   }
   if (s.entrance === undefined) throw new Error(`a change to screen "${s.to}" needs an entrance`);
   if (s.gather) await gather(world);
-  world.state.pendingScreen = { to: s.to, entrance: s.entrance, ...(s.stepIn ? { stepIn: true } : {}), ...(s.stay ? { stay: true } : {}) };
+  world.state.pendingScreen = {
+    to: s.to, entrance: s.entrance, ...(s.stepIn ? { stepIn: true } : {}), ...(s.stay ? { stay: true } : {}),
+    ...(s.transition !== undefined ? { transition: s.transition } : {}),
+  };
   return 0;
 }
 
@@ -189,7 +192,7 @@ function enterScreen(world: World, pending: PendingScreen): void {
   startScreenTimers(world);
   applyStartup(world, wasCloseup);
   for (const w of stepIns) world.walkTo(w.id, w.to);
-  world.bus.emit({ type: 'screenChanged', screen });
+  world.bus.emit({ type: 'screenChanged', screen, ...(pending.transition !== undefined ? { transition: pending.transition } : {}) });
 }
 
 /** The screen startup (awayteam.cpp:315-340): flags, advice, and an action that runs next. */

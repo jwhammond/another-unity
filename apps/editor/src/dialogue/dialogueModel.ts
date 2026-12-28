@@ -242,10 +242,11 @@ export const speakersOf = (r: ResponseDef, crew: string[]): string[] => (r.who.i
 /** What a change does, as the script's tags and the panel's rows put it. */
 export const TURNS: Record<ResponseState, string> = { enabled: 'turns on', disabled: 'turns off', set: 'sets', locked: 'locks' };
 
-/** A result in a few words: 'sets x', 'clears x', 'x +1', 'gives key', 'takes key'. */
+/** A result in a few words: 'sets x', 'clears x', 'x +1', 'gives key', 'takes key', 'plays intro'. */
 export function fxText(fx: EditorFx): string {
   if ('give' in fx) return `gives ${fx.give}`;
   if ('take' in fx) return `takes ${fx.take}`;
+  if ('cutscene' in fx) return `plays ${fx.cutscene}`;
   const f: FlagFx = fx.flag;
   return 'set' in f ? `sets ${f.set}` : 'clear' in f ? `clears ${f.clear}` : `${f.add.flag} ${f.add.by < 0 ? '−' : '+'}${Math.abs(f.add.by)}`;
 }

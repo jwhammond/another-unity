@@ -48,6 +48,12 @@ describe('WalkFloor', () => {
     expect(new WalkFloor([]).scaleAt({ x: 1, y: 1 })).toBe(256);
   });
 
+  it('interpolates scales above full size, up to 512', () => {
+    const f = new WalkFloor([[{ x: 0, y: 300, scale: 300 }, { x: 600, y: 300, scale: 300 }, { x: 600, y: 470, scale: 512 }, { x: 0, y: 470, scale: 512 }]]);
+    expect(f.scaleAt({ x: 300, y: 385 })).toBe(406);
+    expect(f.scaleAt({ x: 300, y: 470 })).toBe(512);
+  });
+
   it('moves a point off the floor to the nearest point on it (nearestWalkable)', () => {
     const f = new WalkFloor([quad(10, 10, 20, 20)]);
     expect(f.nearestWalkable({ x: 15, y: 15 })).toEqual({ x: 15, y: 15 });

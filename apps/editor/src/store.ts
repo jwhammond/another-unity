@@ -11,7 +11,7 @@ import { editYaml, type YamlEdit } from './model/yamlEdit';
 /** A build that shows the game and changes nothing (VITE_EDITOR_VIEW=1). */
 export const VIEW_ONLY: boolean = import.meta.env.VITE_EDITOR_VIEW === '1';
 
-export type Tab = 'map' | 'scene' | 'dialogue' | 'items' | 'stars' | 'hails' | 'battles';
+export type Tab = 'map' | 'scene' | 'dialogue' | 'items' | 'timeline' | 'stars' | 'hails' | 'battles';
 
 export interface EditorState {
   id: string;
@@ -27,11 +27,16 @@ export interface EditorState {
   serverErrors: string[];
   /** Path → new text, unsaved; null for a saved file to delete. */
   pending: Map<string, string | null>;
-  /** `team`: the crew the Play buttons start the game with (playTeam); undefined for the start team. */
-  selection: { tab: Tab; scene?: string; object?: string; conversation?: string; choice?: string; item?: string; team?: string[] };
+  /**
+   * Front maps written into the game this session, by a depth import or made again on save: a front map's URL changes with it,
+   * so the editor loads the new file and not the one it has (both are at the same path).
+   */
+  frontsMade: number;
+  /** `team`: the crew the Play buttons start the game with (playTeam); undefined for the start team. `cutscene`: the Timeline's. */
+  selection: { tab: Tab; scene?: string; object?: string; conversation?: string; choice?: string; item?: string; cutscene?: string; team?: string[] };
 }
 
-const empty = (): EditorState => ({ id: '', files: new Map(), media: [], content: null, problems: [], serverErrors: [], pending: new Map(), selection: { tab: 'map' } });
+const empty = (): EditorState => ({ id: '', files: new Map(), media: [], content: null, problems: [], serverErrors: [], pending: new Map(), frontsMade: 0, selection: { tab: 'map' } });
 
 let state = empty();
 const listeners = new Set<() => void>();
@@ -58,7 +63,8 @@ function parse(files: Map<string, GameFile>, pending: Map<string, string | null>
 
 /** Reads the game from the dev server (in the view build, from the files bundled into it: viewSource.ts), dropping anything unsaved. */
 export async function load(): Promise<void> {
-  state = empty();
+  // (the front maps' URLs stay new: the browser may have the files they replaced)
+  state = { ...empty(), frontsMade: state.frontsMade };
   try {
     const game = await loadGame();
     const files = new Map(game.files.map(f => [f.path, f]));
@@ -68,8 +74,13 @@ export async function load(): Promise<void> {
   }
 }
 
+/** The editor's state as it is now: for code outside the screens (a save step), which useEditor's render may not have. */
+export function editorState(): EditorState {
+  return state;
+}
+
 /** Replaces a file's text (or adds the file), unsaved. */
-function write(path: string, text: string): void {
+export function write(path: string, text: string): void {
   const pending = new Map(state.pending).set(path, text);
   set({ pending, ...parse(state.files, pending) });
 }
@@ -89,10 +100,41 @@ function edit(path: string, edits: YamlEdit[]): void {
   write(path, editYaml(text, edits));
 }
 
-/** A save's outcome: the server's answer, or why it never gave one (a network error, a 403 or a 500). */
-export type SaveOutcome = SaveResult | { ok: false; status: 'failed'; problems: string[] };
+/**
+ * A save's outcome: the server's answer, or why it never gave one (a network error, a 403 or a 500). The save steps' problems
+ * follow the server's, and are a save that went through's `problems`.
+ */
+export type SaveOutcome = (SaveResult & { problems?: string[] }) | { ok: false; status: 'failed'; problems: string[] };
 
 let saving: Promise<SaveOutcome> | null = null;
+
+/** What runs before each save is sent (addSaveStep), in the order added. */
+const saveSteps = new Set<() => Promise<string[]>>();
+
+/**
+ * Adds work to do before each save is sent, such as files to write into it: the save sends what is unsaved once every step has
+ * run. A step's problems (and a step that throws, its error) are shown with the save's, and never stop it. Returns what takes the
+ * step away again.
+ */
+export function addSaveStep(step: () => Promise<string[]>): () => void {
+  // (its own entry: the same step added twice runs twice, and each removal takes away one)
+  const entry = () => step();
+  saveSteps.add(entry);
+  return () => { saveSteps.delete(entry); };
+}
+
+/** Runs the save steps one after another: all their problems. */
+async function runSaveSteps(): Promise<string[]> {
+  const problems: string[] = [];
+  for (const step of [...saveSteps]) {
+    try {
+      problems.push(...(await step()));
+    } catch (e) {
+      problems.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return problems;
+}
 
 /**
  * Ends typing in the field that has the focus, and gives the focus back: fields commit their text on change, which leaving
@@ -107,8 +149,9 @@ function commitTyping(): void {
 }
 
 /**
- * Sends the unsaved files, the field being typed in included; a refused or failed save keeps them unsaved and shows why. A
- * save asked for while one is running starts when it ends, with whatever is still unsaved then.
+ * Runs the save steps (addSaveStep), then sends the unsaved files, the field being typed in included; a refused or failed save
+ * keeps them unsaved and shows why. A save asked for while one is running starts when it ends, with whatever is still unsaved
+ * then.
  */
 function save(): Promise<SaveOutcome> {
   commitTyping();
@@ -117,14 +160,25 @@ function save(): Promise<SaveOutcome> {
 
 function queueSave(): Promise<SaveOutcome> {
   if (saving) return saving.then(() => queueSave());
-  const run: Promise<SaveOutcome> = send().finally(() => {
+  // (with no steps the files are sent at once, as they stand when save is called)
+  const sent = saveSteps.size === 0 ? send([]) : runSaveSteps().then(send);
+  const run: Promise<SaveOutcome> = sent.finally(() => {
     if (saving === run) saving = null;
   });
   saving = run;
   return run;
 }
 
-async function send(): Promise<SaveOutcome> {
+/** Sends the unsaved files, then shows the save steps' problems after the server's (a save that goes through clears the server's). */
+async function send(stepProblems: string[]): Promise<SaveOutcome> {
+  const outcome = await sendPending();
+  if (stepProblems.length === 0) return outcome;
+  const problems = [...(outcome.ok ? [] : outcome.problems), ...stepProblems];
+  set({ serverErrors: problems });
+  return { ...outcome, problems };
+}
+
+async function sendPending(): Promise<SaveOutcome> {
   const changes = [...state.pending].map(([path, text]) => ({ path, text, baseHash: state.files.get(path)?.hash ?? null }));
   if (changes.length === 0) return { ok: true, hashes: {} };
   let result: SaveResult;
@@ -176,8 +230,13 @@ function addMedia(path: string): void {
   if (!state.media.includes(path)) set({ media: [...state.media, path].sort() });
 }
 
+/** Notes a front map just written into the game (it is there already: nothing to save), so it is loaded afresh. */
+export function frontMade(): void {
+  set({ frontsMade: state.frontsMade + 1 });
+}
+
 /** A file's text as it is now, unsaved changes and all (undefined if the game has no such file): for code that waited, whose render's files may be old. */
-function textOf(path: string): string | undefined {
+export function textOf(path: string): string | undefined {
   const text = state.pending.has(path) ? state.pending.get(path) : state.files.get(path)?.text;
   return text ?? undefined;
 }
@@ -194,6 +253,7 @@ export function useEditor(): {
   save(): Promise<SaveOutcome>;
   play(url: string): Promise<SaveOutcome>;
   addMedia(path: string): void;
+  frontMade(): void;
   textOf(path: string): string | undefined;
   select(s: Partial<EditorState['selection']>): void;
 } {
@@ -205,5 +265,5 @@ export function useEditor(): {
     listener();
     return () => { listeners.delete(listener); };
   }, []);
-  return { state, edit, write, remove, save, play, addMedia, textOf, select };
+  return { state, edit, write, remove, save, play, addMedia, frontMade, textOf, select };
 }

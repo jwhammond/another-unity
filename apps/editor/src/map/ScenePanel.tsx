@@ -11,8 +11,9 @@ import { entryPoints } from '../model/scene';
 import { VIEW_ONLY } from '../store';
 import { TeamPicker } from '../ui/TeamPicker';
 import { conditionText, type Place } from './MapGraph';
+import { ProblemItems } from './ProblemItems';
 
-export function ScenePanel({ c, node, place, names, edges, problems, plate, onOpen, onPlay }: {
+export function ScenePanel({ c, node, place, names, edges, problems, plate, onOpen, onPlay, onCutscene }: {
   c: GameContent;
   node: SceneNode;
   place: Place | undefined;
@@ -24,6 +25,8 @@ export function ScenePanel({ c, node, place, names, edges, problems, plate, onOp
   onOpen(): void;
   /** Plays from the entry, or undefined if the scene has none. */
   onPlay: (() => void) | undefined;
+  /** Opens a cutscene a problem is about on the Timeline. */
+  onCutscene(id: string): void;
 }): JSX.Element {
   const checks = useRef<HTMLElement>(null);
   const screen = c.screens[node.id];
@@ -69,11 +72,7 @@ export function ScenePanel({ c, node, place, names, edges, problems, plate, onOp
         </section>
         <section aria-label="Check" ref={checks} tabIndex={-1}>
           <h4 class="rule" style={{ '--colour': '#cc6666' }}><span>Check</span></h4>
-          {own.length === 0 ? <p class="empty">No problems.</p> : (
-            <ul class="scene-problems">
-              {own.map(p => <li key={`${p.object ?? ''}${p.message}`} class={p.severity}>{p.object ? `${c.objects[p.object]?.name ?? p.object}: ` : ''}{p.message}</li>)}
-            </ul>
-          )}
+          {own.length === 0 ? <p class="empty">No problems.</p> : <ProblemItems c={c} problems={own} onCutscene={onCutscene} />}
         </section>
       </div>
     </Panel>

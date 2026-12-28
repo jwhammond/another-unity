@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { CUTSCENE_ID } from './cutscenes';
 import { checkRefs, combatRefProblems } from './refs';
 import {
   adviceFileSchema,
   conversationDefSchema,
+  cutsceneFileSchema,
   flagsFileSchema,
   combatDataSchema,
   computerTreeSchema,
@@ -15,7 +17,7 @@ import {
   triggerDefSchema,
   universeSchema,
 } from './schema';
-import type { AdviceDef, CombatData, ComputerTree, ConversationDef, FlagDef, GameContent, ShipContent, ShipData, Universe, ObjectDef, ScreenDef, TriggerDef } from './types';
+import type { AdviceDef, CombatData, ComputerTree, ConversationDef, CutsceneDef, FlagDef, GameContent, ShipContent, ShipData, Universe, ObjectDef, ScreenDef, TriggerDef } from './types';
 
 export interface SourceFile {
   /** Relative to the game directory, with '/' separators. */
@@ -78,6 +80,7 @@ export function parseGame(files: SourceFile[]): GameContent {
   const conversations: Record<string, ConversationDef> = {};
   let advice: Record<string, AdviceDef> = {};
   let flags: Record<string, FlagDef> = {};
+  const cutscenes: Record<string, CutsceneDef> = {};
 
   for (const file of sorted) {
     if (file.path.startsWith('screens/')) {
@@ -106,6 +109,14 @@ export function parseGame(files: SourceFile[]): GameContent {
       else {
         conversations[conv.id] = conv;
         where.set(key, file.path);
+      }
+    } else if (file.path.startsWith('cutscenes/') && file.path.endsWith('.yaml')) {
+      const id = file.path.slice('cutscenes/'.length, -'.yaml'.length);
+      if (id.includes('/')) problems.push(`${file.path}: a cutscene's file is cutscenes/<id>.yaml`);
+      else if (!CUTSCENE_ID.test(id)) problems.push(`${file.path}: a cutscene id is a lowercase letter, then lowercase letters, digits and _`);
+      else {
+        const cutscene = read(file, cutsceneFileSchema);
+        if (cutscene) cutscenes[id] = { id, ...cutscene };
       }
     } else if (file.path === 'advice.yaml') {
       advice = read(file, adviceFileSchema) ?? {};
@@ -142,7 +153,7 @@ export function parseGame(files: SourceFile[]): GameContent {
 
   if (!game || problems.length > 0) throw new ContentError(problems);
   const rules = { ...game.rules, items: game.rules?.items ?? {}, lines: game.rules?.lines ?? {} };
-  const content: GameContent = { id: game.id, start: game.start, ...(game.missions ? { missions: game.missions } : {}), screens, objects, triggers, rules, conversations, advice, flags, ...(ship ? { ship } : {}) };
+  const content: GameContent = { id: game.id, start: game.start, ...(game.missions ? { missions: game.missions } : {}), screens, objects, triggers, rules, conversations, advice, flags, ...(Object.keys(cutscenes).length > 0 ? { cutscenes } : {}), ...(ship ? { ship } : {}) };
   const refProblems = checkRefs(content, where);
   if (refProblems.length > 0) throw new ContentError(refProblems);
   return content;

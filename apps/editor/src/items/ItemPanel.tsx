@@ -12,8 +12,9 @@ import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
 import { LAYOUT } from '../map/gameView';
 import { itemRefs, itemState, type ItemRef } from '../model/items';
+import { presentationText } from '../model/presentation';
 import { diffInto, editYaml, type YamlEdit } from '../model/yamlEdit';
-import { importItemPicture, presentationText } from '../scene/importPicture';
+import { importItemPicture } from '../scene/importPicture';
 import { LineText } from '../scene/HotspotPanel';
 import { resizedItemFiles } from '../scene/itemPlacement';
 import { draftOf } from '../scene/sceneEdit';
@@ -171,6 +172,7 @@ export function ItemPanel({ id, path, files, icon, names, url, taken, onImported
         .find(m => m.situation === Number(at[1]))?.choices.find(ch => ch.response.key === Number(at[2]));
       return () => select({ tab: 'dialogue', conversation: ref.id, choice: choice ? choice.label : undefined });
     }
+    if (ref.source === 'cutscene') return () => select({ tab: 'timeline', cutscene: ref.id });
     const scene = c.objects[ref.id]?.screen;
     return scene ? () => select({ tab: 'scene', scene, object: ref.id }) : undefined;
   };

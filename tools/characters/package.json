@@ -4,7 +4,8 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "exports": {
-    "./cast": "./src/cast.ts"
+    "./cast": "./src/cast.ts",
+    "./pack": "./src/pack.ts"
   },
   "dependencies": {
     "@another-unity/engine": "*",

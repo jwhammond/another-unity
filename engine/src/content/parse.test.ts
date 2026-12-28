@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
+import * as engine from '../index';
 import { miniCombat } from '../testing/combat';
+import { DEEP_FLOOR } from '../testing/fixture';
 import { ContentError, parseCombat, parseGame, type SourceFile } from './parse';
+import { effectSchema, gameRulesSchema, objectDefSchema, routeSchema } from './schema';
 import type { CombatData } from './types';
+import { walkSpeedOf } from './walking';
 
 const game = 'id: demo\nstart: { screen: room, entrance: door, awayTeam: [picard], leader: picard }\n';
 const room = 'id: room\nmarkers: { door: { x: 0, z: 0 } }\nregions: { bridge: false }\n';
@@ -79,6 +83,15 @@ describe('parseGame', () => {
     ]);
   });
 
+  it('takes a transition on a screen change, and refuses one to the ship', () => {
+    const withHall = (effect: string) => files({ 'screens/hall.yaml': 'id: hall\nmarkers: { entry: { x: 0, z: 0 } }\n', 'objects/panel.yaml': panel(effect) });
+    expect(parseGame(withHall('{ screen: { to: hall, entrance: entry, transition: dissolve } }')).objects.panel.on!.use![0]!.do[0])
+      .toEqual({ screen: { to: 'hall', entrance: 'entry', transition: 'dissolve' } });
+    expect(problemsOf(withHall('{ screen: { to: $ship, transition: fade } }')))
+      .toContain('objects/panel.yaml: on.use[0].do[0].screen: a change to the ship has no transition');
+    expect(problemsOf(withHall('{ screen: { to: hall, entrance: entry, transition: wipe } }')).length).toBeGreaterThan(0);
+  });
+
   it('reads a proximity trigger, and refuses a proximity test on any other kind or a proximity trigger without one', () => {
     const prox = "proximity: { dist: 5, from: '5f0100', to: '5f0101', reversed: false, instant: true }";
     const c = parseGame(files({
@@ -146,6 +159,67 @@ describe('parseGame', () => {
     expect(c.screens.room.pixelMetric?.floor[0].points[2]).toEqual({ x: 0, y: 9, scale: 128 });
     const problems = problemsOf(files({ 'screens/room.yaml': `${room}${metric.replace('region: bridge', 'region: deck')}` }));
     expect(problems).toEqual(['screens/room.yaml: pixelMetric.floor.0.region: unknown region "deck"']);
+  });
+
+  it('takes a floor scale up to 512 (twice full size), and refuses more', () => {
+    const metric = (scale: number) => `pixelMetric: { kind: flat, slope: 0, horizonY: 0, meanScale: 128, topY: 0, metersPerPixel: 0.0125, floor: [{ region: bridge, points: [{ x: 0, y: 0, scale: ${scale} }, { x: 9, y: 0, scale: 128 }, { x: 0, y: 9, scale: 128 }] }] }\n`;
+    const c = parseGame(files({ 'screens/room.yaml': `${room}${metric(512)}` }));
+    expect(c.screens.room.pixelMetric?.floor[0].points[0].scale).toBe(512);
+    expect(() => parseGame(files({ 'screens/room.yaml': `${room}${metric(513)}` }))).toThrow(ContentError);
+  });
+
+  it('takes a pixel metric with a camera, and refuses a bad one', () => {
+    const screen = (camera: object) => ({
+      'screens/room.yaml': stringify({
+        id: 'room', markers: { door: { x: 0, z: 0 } }, regions: { bridge: false, deck: true },
+        pixelMetric: { ...DEEP_FLOOR, camera },
+      }),
+    });
+    const c = parseGame(files(screen({ focalPx: 514.7, pitch: 14 })));
+    expect(c.screens.room.pixelMetric?.camera).toEqual({ focalPx: 514.7, pitch: 14 });
+    for (const bad of [{ focalPx: 0, pitch: 10 }, { focalPx: 500, pitch: 90 }, { focalPx: 500, pitch: 10, roll: 0 }]) {
+      expect(() => parseGame(files(screen(bad)))).toThrow(ContentError);
+    }
+  });
+
+  const withScreen = (screen: object) => files({
+    'screens/room.yaml': stringify({ id: 'room', markers: { door: { x: 0, z: 0 } }, regions: { bridge: false, deck: true }, ...screen }),
+  });
+  const wideMetric = (centerX?: number) => ({ ...DEEP_FLOOR, ...(centerX === undefined ? {} : { centerX }) });
+
+  it('takes a screen width of 640 to 2048 whole pixels, and a centre column', () => {
+    const c = parseGame(withScreen({ width: 1024, pixelMetric: wideMetric(512) }));
+    expect(c.screens.room.width).toBe(1024);
+    expect(c.screens.room.pixelMetric?.centerX).toBe(512);
+    expect(parseGame(withScreen({ width: 2048, pixelMetric: wideMetric(1024) })).screens.room.width).toBe(2048);
+    expect(parseGame(withScreen({ width: 640, pixelMetric: wideMetric() })).screens.room.width).toBe(640);
+    for (const width of [600, 2050, 700.5]) {
+      expect(() => parseGame(withScreen({ width, pixelMetric: wideMetric(width > 640 ? width / 2 : undefined) }))).toThrow(ContentError);
+    }
+  });
+
+  it('wants a centre column of half the width on a wide screen, and none otherwise', () => {
+    const refused = [
+      { width: 1024, pixelMetric: wideMetric() },
+      { width: 1024, pixelMetric: wideMetric(320) },
+      { width: 640, pixelMetric: wideMetric(320) },
+      { pixelMetric: wideMetric(512) },
+    ];
+    for (const screen of refused) {
+      expect(problemsOf(withScreen(screen)).join('\n')).toMatch(/^screens\/room\.yaml: pixelMetric\.centerX: .*centerX.*width/);
+    }
+  });
+
+  it('refuses a wide screen without a perspective floor scale', () => {
+    const flat = { ...DEEP_FLOOR, kind: 'flat' };
+    for (const screen of [{ width: 1024 }, { width: 1024, pixelMetric: { ...flat, centerX: 512 } }]) {
+      expect(problemsOf(withScreen(screen))).toEqual([
+        'screens/room.yaml: width: a wide scene needs a walkable floor\'s perspective scale; a click scene stays 640 wide',
+      ]);
+    }
+    for (const screen of [{ width: 640 }, { width: 640, pixelMetric: flat }]) {
+      expect(parseGame(withScreen(screen)).screens.room.width).toBe(640);
+    }
   });
 
   it('reports an unknown marker and region', () => {
@@ -335,5 +409,42 @@ contacts: { comms: [], lounge: [] }
       expect(problemsOf(shipFiles({ 'ship.yaml': shipYaml().replace('arriveStar: t1', 'arriveStar: t99') })).join('\n')).toMatch(/astro\.triggers\.arriveStar: unknown trigger "t99"/);
       expect(problemsOf(shipFiles({ 'ship.yaml': shipYaml().replace('members: [picard]', 'members: [ghost]') })).join('\n')).toMatch(/teams\[0\]\.members\[0\]: unknown object "ghost"/);
     });
+  });
+});
+
+describe('routes', () => {
+  const extra = { id: 'extra', name: 'Extra', screen: 'room' };
+  const route = { points: [{ x: 200, y: 300, wait: 2, anim: 'scan', face: 3 }, { x: 400, y: 300, anim: 288 }], loop: true, speed: 1.2, start: 1 };
+  it('reads an object\'s route and an alter that stops or resumes it', () => {
+    expect(objectDefSchema.parse({ ...extra, route })).toEqual({ ...extra, route });
+    expect(effectSchema.parse({ alter: { object: 'extra', route: false } })).toEqual({ alter: { object: 'extra', route: false } });
+    expect(effectSchema.parse({ alter: { object: 'extra', route: true } })).toEqual({ alter: { object: 'extra', route: true } });
+  });
+  it('takes a pose name as a point\'s anim as well as a crew action', () => {
+    const posed = { points: [{ x: 1, y: 1, anim: 'seated' }, { x: 2, y: 2, anim: 'kneeling' }, { x: 3, y: 3, anim: 'stand' }], loop: false };
+    expect(routeSchema.parse(posed)).toEqual(posed);
+  });
+  it('exports the object and route schemas from the engine', () => {
+    expect(engine).toMatchObject({ objectDefSchema, routeSchema });
+  });
+  it('refuses a route that starts past its points, has none, faces past 11, waits less than nothing or has an unknown pose', () => {
+    expect(objectDefSchema.safeParse({ ...extra, route: { ...route, start: 2 } }).error?.issues[0]?.message).toBe('a route starts at one of its points');
+    expect(objectDefSchema.safeParse({ ...extra, route: { points: [], loop: true } }).success).toBe(false);
+    expect(objectDefSchema.safeParse({ ...extra, route: { points: [{ x: 1, y: 1, face: 12 }], loop: true } }).success).toBe(false);
+    expect(objectDefSchema.safeParse({ ...extra, route: { points: [{ x: 1, y: 1, wait: -1 }], loop: true } }).success).toBe(false);
+    expect(objectDefSchema.safeParse({ ...extra, route: { points: [{ x: 1, y: 1, anim: 'dance' }], loop: true } }).success).toBe(false);
+    expect(objectDefSchema.safeParse({ ...extra, route: { points: [{ x: 1, y: 1 }], loop: true, speed: 0 } }).success).toBe(false);
+  });
+  it('refuses a route on a crew member', () => {
+    expect(objectDefSchema.safeParse({ ...extra, crew: true, route }).error?.issues[0]?.message).toBe('a crew member walks where the player sends it: it has no route');
+  });
+});
+
+describe('the walking speed', () => {
+  it("reads the game's walking speed, 2 m/s without one, and refuses one that doesn't move", () => {
+    expect(gameRulesSchema.parse({ walkSpeed: 1.2 }).walkSpeed).toBe(1.2);
+    expect(walkSpeedOf({})).toBe(2);
+    expect(walkSpeedOf({ walkSpeed: 1.2 })).toBe(1.2);
+    expect(gameRulesSchema.safeParse({ walkSpeed: 0 }).success).toBe(false);
   });
 });

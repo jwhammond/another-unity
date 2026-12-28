@@ -55,7 +55,8 @@ on the floor, and stands the back, the neck, the head and the shoulders up out o
 the chest and chin a little prouder than that; the stills (the stand, the portrait, the base of the phaser shot) are the idle's most
 upright moment. A loop's frames last as long as the clip took (length /
 120 / frames), except a walk's, which last as long as the figure's stride takes at the engine's 2 m/s, so its feet keep pace with
-the ground. The other animations (the phaser shot, an enemy's waking and firing) are hand-made turns on top of the
+the ground. `card.json` now carries each walk's `stride`, so the engine steps those animations by distance walked, and the
+paced delays are only the fallback. The other animations (the phaser shot, an enemy's waking and firing) are hand-made turns on top of the
 actor's stand; an enemy's collapse is hand-made from the rest pose (`FALL_KEYS` in figure.py). Without the clips (no `setup`) every pose is hand-made, as before.
 
 They are lit to sit beside A Final Unity's pre-rendered crew: a small, hard key light high on the left (crisp shadows that model
@@ -100,7 +101,8 @@ sitting end with `rise` and `situp`. A scene plays one with `alter: { object: <c
 faces, and `stand` gets up from kneeling or sitting. One kneeling or sitting talks as it is. The engine also reaches out by itself
 when whoever is acting uses or takes a thing in the room. And a run in each of the 12 directions (`CREW_RUN` 0x172 + direction, 8
 frames) is played while the player hurries (Shift), its frames paced by the figure's stride at 5 m/s; it is motion capture too
-(CMU 09_02, "run", in `motion.yaml`). A card without these does what it did before.
+(CMU 09_02, "run", in `motion.yaml`). `card.json` now carries the run's `stride`, so the engine steps it by distance run, and the
+paced delays are only the fallback. A card without these does what it did before.
 
 Items. Two more poses go with them: `pickup` (bent over on one knee, the right hand to the floor and up again) and `treat`
 (kneeling beside a patient, both hands working low in front). The render measures where the right hand is on the frames of a

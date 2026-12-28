@@ -5,12 +5,12 @@
  */
 import { NONE, type Check, type Effect, type FlagFx, type GameContent, type Line, type ObjectDef, type RuleGroup } from '@another-unity/engine';
 import { parse } from 'yaml';
-import { ruleGroups, ruleSources } from './rules';
+import { ruleGroups, ruleSources, type RuleSource } from './rules';
 import { sceneName } from './scene';
 import { diffInto, type YamlEdit } from './yamlEdit';
 
 export type ItemFx = { give: string } | { take: string };
-export type EditorFx = { flag: FlagFx } | ItemFx;
+export type EditorFx = { flag: FlagFx } | ItemFx | { cutscene: string };
 
 /** Whether two plain values are the same, key order aside. */
 function same(a: unknown, b: unknown): boolean {
@@ -21,6 +21,7 @@ function same(a: unknown, b: unknown): boolean {
 
 export function fxEffect(fx: EditorFx): Effect {
   if ('flag' in fx) return { flag: fx.flag };
+  if ('cutscene' in fx) return { cutscene: fx.cutscene };
   // (`active`, so an item taken earlier comes back)
   if ('give' in fx) return { alter: { object: fx.give, get: true, active: true } };
   return { alter: { object: fx.take, active: false } };
@@ -31,6 +32,7 @@ export function effectFx(e: Effect): EditorFx | null {
   const { stop: _, ...fx } = e;
   let read: EditorFx | null = null;
   if ('flag' in fx) read = { flag: fx.flag };
+  else if ('cutscene' in fx) read = { cutscene: fx.cutscene };
   else if ('alter' in fx) {
     const { object, get } = fx.alter;
     read = get ? { give: object } : { take: object };
@@ -80,7 +82,7 @@ export function objectPaths(files: Map<string, { path: string; text: string }>):
 
 export interface ItemRef {
   kind: 'placed' | 'use' | 'give' | 'take' | 'carrying';
-  source: 'object' | 'conversation';
+  source: RuleSource['kind'];
   id: string;
   label: string;
 }
@@ -98,10 +100,10 @@ export function itemRefs(c: GameContent, item: string): ItemRef[] {
 
   for (const source of ruleSources(c)) {
     const { kind: from, id } = source;
-    // (ruleSources words these '<name> (<list>)' and '<id>: menu n, choice k')
+    // (ruleSources words these '<name> (<list>)', '<id>: menu n, choice k' and 'cutscene <id>')
     const label = from === 'object'
       ? `${c.objects[id].name} · ${source.label.slice(c.objects[id].name.length + 2, -1)}`
-      : `${id} · ${source.label.slice(id.length + 2)}`;
+      : from === 'conversation' ? `${id} · ${source.label.slice(id.length + 2)}` : source.label;
     const found = (kind: ItemRef['kind']) => add({ kind, source: from, id, label });
     for (const { group } of ruleGroups(source.groups)) {
       if (group.when?.other === item) found('use');

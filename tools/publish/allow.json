@@ -53,5 +53,25 @@
     "path": "apps/web/public/favicon.ico",
     "blob": "a7bc5d884896a415960b936780ffaf82b9c8f278",
     "why": "tree: our own icon, drawn from apps/web/public/favicon.svg by tools/icons/make-favicons.ts"
+  },
+  {
+    "path": "tools/rooms/testdata/box.room/plate.png",
+    "blob": "5c6c8fa7c222d116d47cb8ed1acc38dbf5e48dfe",
+    "why": "tree: the box room test fixture, drawn by tools/rooms/src/fixture.ts (fixture.test.ts checks it is exactly what that makes)"
+  },
+  {
+    "path": "tools/rooms/testdata/box.room/doors/hatch/1.png",
+    "blob": "0f1cd47fa6f5fdda12fec51eaf6dbb5bc939b97b",
+    "why": "tree: the box room test fixture, drawn by tools/rooms/src/fixture.ts (fixture.test.ts checks it is exactly what that makes)"
+  },
+  {
+    "path": "tools/rooms/testdata/box.room/doors/hatch/2.png",
+    "blob": "01873054ae12be1fcfe6f5da317b67d011c38bf8",
+    "why": "tree: the box room test fixture, drawn by tools/rooms/src/fixture.ts (fixture.test.ts checks it is exactly what that makes)"
+  },
+  {
+    "path": "tools/rooms/testdata/box.room/doors/hatch/3.png",
+    "blob": "dece78548ce54347bc4825bd7493829a6e51b557",
+    "why": "tree: the box room test fixture, drawn by tools/rooms/src/fixture.ts (fixture.test.ts checks it is exactly what that makes)"
   }
 ]

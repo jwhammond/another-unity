@@ -42,6 +42,16 @@ describe('layerFrame', () => {
     expect(layerFrame({ 0: strip() }, 0, 100)!.uv).toEqual([1 / 3, 0, 2 / 3, 1]);
   });
 
+  it('reads a strip wrapped into rows, row by row from the top left, its last row short', () => {
+    // (a wide door's opening, as the editor lays it out: seven cells, five to a row)
+    const strips = { 1: strip({ frames: 7, columns: 5, delays: [80, 80, 80, 80, 80, 80, 80] }) };
+    const uv = (i: number) => layerFrame(strips, 1, i * 80)!.uv;
+    expect(uv(0)).toEqual([0, 0.5, 0.2, 1]);
+    expect(uv(4)).toEqual([0.8, 0.5, 1, 1]);
+    expect(uv(5)).toEqual([0, 0, 0.2, 0.5]);
+    expect(uv(6)).toEqual([0.2, 0, 0.4, 0.5]);
+  });
+
   it('says where the cell is drawn: the animation\'s own, which differs from one to the next', () => {
     const strips = { 0: strip(), 1: strip({ rect: [1, 2, 3, 4] }) };
     expect(layerFrame(strips, 0, 0)!.rect).toEqual([10, 20, 30, 40]);

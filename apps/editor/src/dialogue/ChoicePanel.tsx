@@ -17,7 +17,7 @@ import type { Voices } from './ScriptView';
 const STATES: ResponseState[] = ['enabled', 'disabled', 'set', 'locked'];
 const STARTS: Record<ResponseState, string> = { enabled: 'on', disabled: 'off', set: 'set (on when offered)', locked: 'locked' };
 
-export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, items, objects, media, apply }: {
+export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, items, objects, cutscenes, media, apply }: {
   conv: ConversationDef;
   choice: Choice | undefined;
   crew: string[];
@@ -29,6 +29,8 @@ export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, items
   items: string[];
   /** The game's objects, by id: the items' names. */
   objects: Record<string, { name: string }>;
+  /** The game's cutscene ids. */
+  cutscenes: string[];
   media: string[];
   apply(...edits: DialogueEdit[]): void;
 }): JSX.Element {
@@ -39,13 +41,13 @@ export function ChoicePanel({ conv, choice, crew, speakers, voices, flags, items
   return (
     <Panel title="Choice" colour="#cc6666" actions={actions}>
       {choice
-        ? <ChoiceRows conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={flags} items={items} objects={objects} media={media} apply={apply} />
+        ? <ChoiceRows conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={flags} items={items} objects={objects} cutscenes={cutscenes} media={media} apply={apply} />
         : <p class="empty">Pick a choice in the script.</p>}
     </Panel>
   );
 }
 
-function ChoiceRows({ conv, choice, crew, speakers, voices, flags, items, objects, media, apply }: {
+function ChoiceRows({ conv, choice, crew, speakers, voices, flags, items, objects, cutscenes, media, apply }: {
   conv: ConversationDef;
   choice: Choice;
   crew: string[];
@@ -54,6 +56,8 @@ function ChoiceRows({ conv, choice, crew, speakers, voices, flags, items, object
   flags: Record<string, FlagDef>;
   items: string[];
   objects: Record<string, { name: string }>;
+  /** The game's cutscene ids. */
+  cutscenes: string[];
   media: string[];
   apply(...edits: DialogueEdit[]): void;
 }): JSX.Element {
@@ -234,7 +238,7 @@ function ChoiceRows({ conv, choice, crew, speakers, voices, flags, items, object
       <section aria-label="Results">
         <h4 class="rule" style={{ '--colour': '#cc99cc' }}><span>Results</span></h4>
         {results
-          ? (results.length === 0 && VIEW_ONLY ? <p class="empty">none</p> : <Effects flags={flags} items={items} objects={objects} effects={results} onChange={effects => apply({ type: 'results', index, effects })} />)
+          ? (results.length === 0 && VIEW_ONLY ? <p class="empty">none</p> : <Effects flags={flags} items={items} objects={objects} cutscenes={cutscenes} effects={results} onChange={effects => apply({ type: 'results', index, effects })} />)
           : <p class="empty">{VIEW_ONLY ? 'hand-written results, in the YAML' : 'hand-written results: edit them in the YAML'}</p>}
       </section>
 

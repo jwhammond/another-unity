@@ -104,7 +104,7 @@ export function DialogueScreen(): JSX.Element | null {
             : <ScriptView conv={conv} crew={crew} voices={voices} selected={choice?.label} onSelect={pick} apply={apply} />}
       </div>
       <div class="dialogue-choice">
-        {conv && <ChoicePanel conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={c.flags} items={itemIds} objects={c.objects} media={state.media} apply={apply} />}
+        {conv && <ChoicePanel conv={conv} choice={choice} crew={crew} speakers={speakers} voices={voices} flags={c.flags} items={itemIds} objects={c.objects} cutscenes={Object.keys(c.cutscenes ?? {}).sort()} media={state.media} apply={apply} />}
       </div>
       {adding && (
         <AddConversationDialog

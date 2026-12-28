@@ -37,10 +37,10 @@ const tabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>
 const current = (root: HTMLElement) => tabs(root).filter(b => b.getAttribute('aria-current') === 'page').map(b => b.textContent);
 
 describe('the frame', () => {
-  it('renders the seven tabs with Map active', async () => {
+  it('renders the eight tabs with Map active', async () => {
     const root = await mount(<Frame section="Scene map"><p>body</p></Frame>);
-    expect(tabs(root).map(b => b.textContent)).toEqual(['Map', 'Scene', 'Dialogue', 'Items', 'Starslater', 'Hailslater', 'Battleslater']);
-    expect(tabs(root).map(b => b.disabled)).toEqual([false, false, false, false, true, true, true]);
+    expect(tabs(root).map(b => b.textContent)).toEqual(['Map', 'Scene', 'Dialogue', 'Items', 'Timeline', 'Starslater', 'Hailslater', 'Battleslater']);
+    expect(tabs(root).map(b => b.disabled)).toEqual([false, false, false, false, false, true, true, true]);
     expect(current(root)).toEqual(['Map']);
     expect(root.querySelector('h1')?.textContent).toBe('Scene editor');
     expect(root.querySelector('h2')?.textContent).toBe('Scene map');
@@ -51,6 +51,8 @@ describe('the frame', () => {
     const root = await mount(<Frame section="Scene map">x</Frame>);
     await act(() => { tabs(root)[1]!.click(); });
     expect(current(root)).toEqual(['Scene']);
+    await act(() => { tabs(root)[4]!.click(); });
+    expect(current(root)).toEqual(['Timeline']);
     await act(() => { tabs(root)[0]!.click(); });
   });
 });

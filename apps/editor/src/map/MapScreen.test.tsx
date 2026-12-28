@@ -85,6 +85,17 @@ describe('the map screen', () => {
     expect([...el.querySelectorAll('.map-band')].map(b => b.textContent)).toEqual(['away', 'ship']);
   });
 
+  it("shows a wide scene's width on its map card", async () => {
+    const cave = buildScene({ ...DRAFTS[1], width: 1024, floor: [{ region: 'ground', open: true, points: [{ x: 40, y: 300 }, { x: 1000, y: 300 }, { x: 1000, y: 470 }, { x: 40, y: 470 }] }] });
+    const wide = { 'screens/away/cave.yaml': stringify(cave.screen), 'rooms/away/cave.json': JSON.stringify(cave.room) };
+    vi.mocked(loadGame).mockResolvedValue({ id: 'mine', files: files().map(f => (Object.hasOwn(wide, f.path) ? { ...f, text: wide[f.path as keyof typeof wide] } : f)), media: [] });
+    await act(() => load());
+    const el = await mount();
+    expect(card(el, 'away.cave').querySelector('small')!.textContent).toBe('no way in · 1024 wide');
+    expect(card(el, 'away.cave').getAttribute('aria-label')).toBe('cave, no way in · 1024 wide');
+    expect(card(el, 'away.landing').querySelector('small')!.textContent).toBe('start');
+  });
+
   it("plays the scene with the team picked in the scene panel, shared with the editor's other Play buttons", async () => {
     const el = await mount();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -98,6 +109,16 @@ describe('the map screen', () => {
     await act(async () => { [...el.querySelectorAll('button')].find(b => b.textContent === 'Play')!.click(); await saved(); });
     expect(open).toHaveBeenLastCalledWith('http://localhost:5173/?game=mine&dev&start=away.landing&entrance=arrival&team=officer', '_blank');
     open.mockRestore();
+  });
+
+  it('labels a cutscene\'s problem in the scene\'s Check list, a link to it on the Timeline', async () => {
+    const intro = { path: 'cutscenes/intro.yaml', text: stringify({ screen: 'away.landing', length: 2, cues: [] }), hash: 'h-intro' };
+    vi.mocked(loadGame).mockResolvedValue({ id: 'mine', files: [...files(), intro], media: [] });
+    await act(() => load());
+    const el = await mount();
+    const item = [...el.querySelectorAll('.map-scene .scene-problems li')].find(li => li.textContent === 'cutscene intro is never played')!;
+    await act(() => { item.querySelector('button')!.click(); });
+    expect(editor.state.selection).toMatchObject({ tab: 'timeline', cutscene: 'intro' });
   });
 
   it('view mode hides Add scene, Link and Add flag', async () => {
@@ -237,7 +258,7 @@ describe('the map screen', () => {
 });
 
 describe('placeCards', () => {
-  const node = (id: string): SceneNode => ({ id, world: id.split('.')[0], kind: 'walkable', hotspots: 0, talks: 0 });
+  const node = (id: string): SceneNode => ({ id, world: id.split('.')[0], kind: 'walkable', width: 640, hotspots: 0, talks: 0 });
 
   it('lays out cards without a saved position in place bands, in order', () => {
     const nodes = ['away.a', 'away.b', 'ship.c', 'ship.d'].map(node);

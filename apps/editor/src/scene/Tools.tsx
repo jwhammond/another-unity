@@ -9,6 +9,8 @@ import type { Tool } from './sceneEdit';
 export const MASK_COLOUR = '#cc99cc';
 /** What the Item tool and items' hotspots are drawn in. */
 export const ITEM_COLOUR = '#ffcc66';
+/** What the Route tool and the routes it draws are drawn in. */
+export const ROUTE_COLOUR = '#99ddff';
 
 const TOOLS: { tool: Tool; label: string; colour: string; walkable?: boolean; edits?: boolean }[] = [
   { tool: 'select', label: 'Select', colour: '#9999ff' },
@@ -19,9 +21,10 @@ const TOOLS: { tool: Tool; label: string; colour: string; walkable?: boolean; ed
   { tool: 'scale', label: 'Scale', colour: '#99ccff', walkable: true, edits: true },
   { tool: 'mask', label: 'Mask', colour: MASK_COLOUR, edits: true },
   { tool: 'item', label: 'Item', colour: ITEM_COLOUR, edits: true },
+  { tool: 'route', label: 'Route', colour: ROUTE_COLOUR, walkable: true, edits: true },
 ];
 
-/** The tools a scene has: a click scene has no floor, entries or scale; view mode only looks. */
+/** The tools a scene has: a click scene has no floor, entries, scale or routes; view mode only looks. */
 export function toolsFor(kind: 'walkable' | 'click'): Tool[] {
   return TOOLS.filter(t => (kind === 'walkable' || !t.walkable) && (!VIEW_ONLY || !t.edits)).map(t => t.tool);
 }
@@ -35,8 +38,10 @@ export interface ToolOptions {
   entry: string;
 }
 
-export function Tools({ kind, tool, options, cursor, onTool, onOptions }: {
+export function Tools({ kind, width = 640, tool, options, cursor, onTool, onOptions }: {
   kind: 'walkable' | 'click';
+  /** The scene's width in its pixels. */
+  width?: number;
   tool: Tool;
   options: ToolOptions;
   cursor: Px | null;
@@ -74,7 +79,7 @@ export function Tools({ kind, tool, options, cursor, onTool, onOptions }: {
           <input value={options.entry} size={10} onInput={e => onOptions({ ...options, entry: e.currentTarget.value })} />
         </label>
       )}
-      <span class="scene-cursor">{cursor ? `cursor ${cursor.x}, ${cursor.y}` : 'cursor –'} · 640×480</span>
+      <span class="scene-cursor">{cursor ? `cursor ${cursor.x}, ${cursor.y}` : 'cursor –'} · {width}×480</span>
     </div>
   );
 }

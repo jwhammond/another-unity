@@ -1,0 +1,19 @@
+{
+ "format": "another-unity.room",
+ "version": 1,
+ "source": "blend",
+ "camera": "view",
+ "look": "plain",
+ "doors": [
+  {
+   "id": "hatch",
+   "rect": [
+    67,
+    5,
+    26,
+    39
+   ],
+   "frames": 3
+  }
+ ]
+}

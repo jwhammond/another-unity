@@ -20,7 +20,7 @@ export interface FileChange {
 }
 
 const SCENE_ID = /^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/;
-/** The picture's size, in the engine's pixels. */
+/** The picture's size, in the engine's pixels (a wide scene's is its draft's width). */
 export const WIDTH = 640;
 export const HEIGHT = 480;
 /** A new exit's box: 40×60 at the picture's centre. */
@@ -104,7 +104,7 @@ export function linkScenes(c: GameContent, files: Map<string, GameFile>, from: s
   const name = `${kind === 'beam' ? 'Beam to' : 'To'} ${nameOf(to)}`;
   const object = writeHotspot(
     { id, name, screen: from, ...(walkable ? { at: id } : {}) },
-    { name, look: null, uses: [], exit: { to, entry, beam: kind === 'beam', onlyIf: [], carrying: [], locked: null }, talk: null, station: null },
+    { name, look: null, uses: [], exit: { to, entry, beam: kind === 'beam', onlyIf: [], carrying: [], door: null, locked: null }, talk: null, station: null },
   );
   out.push({ path: `objects/${from.replace('.', '/')}/to_${to}.yaml`, text: stringify(object) });
   return out;
@@ -127,16 +127,22 @@ export function addScene(c: GameContent, id: string, kind: 'walkable' | 'click')
 }
 
 /**
- * The game app, in dev mode, starting at a scene's entry; with `team`, that away team (the first leads: playTeam), and with
- * `talkTo`, the leader then talks to that object. The game's dev server is at http://localhost:5173 unless
- * VITE_EDITOR_PLAY_URL says otherwise (the editor's e2e runs one elsewhere).
+ * The game app, in dev mode, starting at a scene's entry; with `team`, that away team (the first leads: playTeam), with
+ * `talkTo`, the leader then talks to that object, and with `cutscene`, that cutscene plays there. The game's dev server is at
+ * http://localhost:5173 unless VITE_EDITOR_PLAY_URL says otherwise (the editor's e2e runs one elsewhere).
  */
-export function playUrl(game: string, screen: string, entry: string, talkTo?: string, team?: string[]): string {
+export function playUrl(game: string, screen: string, entry: string, talkTo?: string, team?: string[], cutscene?: string): string {
   const q = (s: string) => encodeURIComponent(s);
   // (import.meta.env is Vite's: a script run by tsx has none)
   const base = (import.meta.env as ImportMetaEnv | undefined)?.VITE_EDITOR_PLAY_URL ?? 'http://localhost:5173';
   return `${base}/?game=${q(game)}&dev&start=${q(screen)}&entrance=${q(entry)}`
-    + `${team?.length ? `&team=${team.map(q).join(',')}` : ''}${talkTo === undefined ? '' : `&talkTo=${q(talkTo)}`}`;
+    + `${team?.length ? `&team=${team.map(q).join(',')}` : ''}${talkTo === undefined ? '' : `&talkTo=${q(talkTo)}`}`
+    + `${cutscene === undefined ? '' : `&cutscene=${q(cutscene)}`}`;
+}
+
+/** Where a Play button starts a scene with no entry picked: the start's entrance on the start scene, else the first of its `entries`. */
+export function playEntry(c: GameContent, scene: string, entries: string[]): string | undefined {
+  return scene === c.start.screen ? c.start.entrance : entries[0];
 }
 
 /** The crew, in the order a team is led: the start's leader, the rest of the start team, then the others by id. */
@@ -161,7 +167,8 @@ export function playTeam(c: GameContent, picked: string[] | undefined): string[]
 /** The scene's name within its world: 'landing' for 'away.landing'. */
 const nameOf = (scene: string) => scene.slice(scene.indexOf('.') + 1);
 
-const roomText = (room: RoomFile) => `${JSON.stringify(room, null, 2)}\n`;
+/** A room file's text, as the editor writes one. */
+export const roomText = (room: RoomFile) => `${JSON.stringify(room, null, 2)}\n`;
 
 export interface SceneFiles {
   screenPath: string;
@@ -210,6 +217,7 @@ export function writeScene(draft: SceneDraft, at: Omit<SceneFiles, 'room'>): Fil
     { path: ['markers'], value: screen.markers },
     { path: ['pixelMetric'], value: screen.pixelMetric },
     screen.regions ? { path: ['regions'], value: screen.regions } : { path: ['regions'], delete: true },
+    screen.width !== undefined ? { path: ['width'], value: screen.width } : { path: ['width'], delete: true },
   ];
   return [{ path: at.screenPath, text: editYaml(at.screenText, edits) }, { path: at.roomPath, text: roomText(room) }];
 }
@@ -236,17 +244,18 @@ function arrivalPoint(d: SceneDraft): Px {
 /** Where the rest of the team stands beside an entry (`<entry>.1` to `.3`), across from it in pixels. */
 const SLOTS = [40, -40, 80];
 
-/** A whole pixel within the picture. */
-export const pixel = (p: Px): Px => ({ x: Math.max(0, Math.min(WIDTH, Math.round(p.x))), y: Math.max(0, Math.min(HEIGHT, Math.round(p.y))) });
+/** A whole pixel within the picture, `width` pixels wide. */
+export const pixel = (p: Px, width = WIDTH): Px => ({ x: Math.max(0, Math.min(width, Math.round(p.x))), y: Math.max(0, Math.min(HEIGHT, Math.round(p.y))) });
 
 /**
  * Puts entry `name` at `at` in the draft, onto the floor, and on a walkable scene the team's places beside it, `<name>.1` to
  * `.3`: the Entry tool's entries and the map's links' alike.
  */
 export function placeEntry(d: SceneDraft, name: string, at: Px): void {
-  const p = ontoFloor(d, pixel(at));
+  const width = d.width ?? WIDTH;
+  const p = ontoFloor(d, pixel(at, width));
   d.entries[name] = p;
-  if (d.kind === 'walkable') SLOTS.forEach((dx, i) => { d.entries[`${name}.${i + 1}`] = ontoFloor(d, pixel({ x: p.x + dx, y: p.y })); });
+  if (d.kind === 'walkable') SLOTS.forEach((dx, i) => { d.entries[`${name}.${i + 1}`] = ontoFloor(d, pixel({ x: p.x + dx, y: p.y }, width)); });
 }
 
 /**

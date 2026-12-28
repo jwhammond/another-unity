@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The picked hotspot (spec §6.2): its name and look text, the line each item used on it gets, where it leads with the
- * line while it's locked, who it talks as, a ship station's placeholder, and the scene's other hotspots. An item's
- * shows its look text (edited on the Items tab), the line said as it is picked up, and the line each item used on it gets.
+ * door it opens and the line while it's locked, who it talks as, a ship station's placeholder, and the scene's other
+ * hotspots. An item's shows its look text (edited on the Items tab), the line said as it is picked up, and the line each
+ * item used on it gets.
  */
 import type { JSX } from 'preact';
-import type { GameContent, Line, ObjectDef } from '@another-unity/engine';
+import { TRANSITIONS, type GameContent, type Line, type ObjectDef, type TransitionKind } from '@another-unity/engine';
 import { EditOnly } from '../frame/EditOnly';
 import { Panel } from '../frame/Panel';
 import { conditionText } from '../map/MapGraph';
@@ -14,10 +15,13 @@ import { entryPoints, type DraftHotspot } from '../model/scene';
 import { readPickup } from '../model/items';
 import { VIEW_ONLY } from '../store';
 import { CarryTests, Effects, FlagTests, optionsWith } from '../ui/flagEditors';
+import { defaultDoor, doorMasks } from './doors';
 import { ANYTHING, hotspotEdits, readHotspot, STATIONS, writeHotspot, type HotspotExit, type HotspotRules, type HotspotUse, type Station } from './hotspotRules';
 import { pickupLineEdits } from './itemPlacement';
+import type { MaskValue } from './mask';
+import { TRANSITION_NAMES } from './transitionNames';
 
-export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walkable, file, items, actions, onPick, onEdit, onOpenItem }: {
+export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walkable, file, items, masks, actions, onPick, onEdit, onPreview, onOpenItem }: {
   c: GameContent;
   scene: string;
   hotspot: DraftHotspot;
@@ -31,9 +35,13 @@ export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walka
   file: string | undefined;
   /** The game's item ids. */
   items: string[];
+  /** The scene's masks: those that open are the doors an exit can open. */
+  masks: MaskValue[];
   actions: { label: string; onClick(): void }[];
   onPick(object: string): void;
   onEdit(path: string, edits: YamlEdit[]): void;
+  /** Runs the exit's transition on the canvas. */
+  onPreview(exit: HotspotExit): void;
   /** Opens the item on the Items tab. */
   onOpenItem(item: string): void;
 }): JSX.Element {
@@ -54,7 +62,7 @@ export function HotspotPanel({ c, scene, hotspot, hotspots, labels, names, walka
           ? <p class="empty">Its object isn't in the game yet.</p>
           : hotspot.kind === 'item'
             ? <ItemRules c={c} def={def} items={items} set={next => change(def, file, onEdit, next)} onEdit={edits => onEdit(file, edits)} onOpenItem={onOpenItem} />
-            : <Rules c={c} scene={scene} hotspot={hotspot} def={def} names={names} items={items} set={next => change(def, file, onEdit, next)} />}
+            : <Rules c={c} scene={scene} hotspot={hotspot} def={def} names={names} items={items} masks={masks} set={next => change(def, file, onEdit, next)} onPreview={onPreview} />}
         <section aria-label="In this scene">
           <h4 class="rule" style={{ '--colour': '#9999ff' }}><span>In this scene</span></h4>
           <ul class="scene-items">
@@ -80,14 +88,16 @@ function change(def: ObjectDef, file: string, onEdit: (path: string, edits: Yaml
 
 const nameOf = (c: GameContent, id: string) => c.objects[id]?.name ?? id;
 
-function Rules({ c, scene, hotspot, def, names, items, set }: {
+function Rules({ c, scene, hotspot, def, names, items, masks, set, onPreview }: {
   c: GameContent;
   scene: string;
   hotspot: DraftHotspot;
   def: ObjectDef;
   names: Record<string, string>;
   items: string[];
+  masks: MaskValue[];
   set(next: Partial<HotspotRules>): void;
+  onPreview(exit: HotspotExit): void;
 }): JSX.Element {
   const rules = readHotspot(def);
   const { crew, speaker } = voices(c);
@@ -100,7 +110,10 @@ function Rules({ c, scene, hotspot, def, names, items, set }: {
         <LineText line={rules.look} label="Look text" none="no look text" onChange={look => set({ look })} />
       </section>
 
-      {goes && <ExitRows c={c} scene={scene} rules={rules} beam={hotspot.kind === 'beam'} names={names} crew={crew} speaker={speaker} items={items} set={set} />}
+      {goes && (
+        <ExitRows c={c} scene={scene} rules={rules} beam={hotspot.kind === 'beam'} names={names} crew={crew} speaker={speaker} items={items}
+          doors={doorMasks(masks).map(m => m.object)} firstDoor={defaultDoor(hotspot.rect, masks)} set={set} onPreview={onPreview} />
+      )}
 
       <Uses c={c} rules={rules} items={items} set={set} />
 
@@ -162,7 +175,7 @@ function Uses({ c, rules, items, set }: { c: GameContent; rules: HotspotRules; i
               </div>
             )}
           <LineText line={u.line} label="Line" none="" onChange={line => setUse(i, { ...u, line: line ?? { text: '' } })} />
-          <Effects flags={c.flags} items={items} objects={c.objects} effects={u.effects} onChange={effects => setUse(i, { ...u, effects })} />
+          <Effects flags={c.flags} items={items} objects={c.objects} cutscenes={Object.keys(c.cutscenes ?? {}).sort()} effects={u.effects} onChange={effects => setUse(i, { ...u, effects })} />
         </div>
       ))}
       <EditOnly><button type="button" class="scene-button" onClick={addUse}>Add a use</button></EditOnly>
@@ -232,8 +245,11 @@ function Speaker({ c, crew, value, onChange }: { c: GameContent; crew: string[];
   );
 }
 
-/** Where the exit goes, on which condition, and the line while it's locked. */
-function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
+/**
+ * Where the exit goes, the door it opens on the way, on which condition, and the line while it's locked. Until the exit
+ * goes somewhere its door is `firstDoor` (the door its box covers), written with where it goes.
+ */
+function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, doors, firstDoor, set, onPreview }: {
   c: GameContent;
   scene: string;
   rules: HotspotRules;
@@ -242,15 +258,21 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
   crew: string[];
   speaker: string;
   items: string[];
+  /** The scene's doors: its masks that open. */
+  doors: string[];
+  firstDoor: string | null;
   set(next: Partial<HotspotRules>): void;
+  onPreview(exit: HotspotExit): void;
 }): JSX.Element {
   const exit = rules.exit;
+  const door = exit ? exit.door : firstDoor;
   const entriesOf = (to: string) => (c.screens[to] ? entryPoints(c.screens[to], c.objects) : []);
   const scenes = Object.keys(c.screens).filter(s => s !== scene).sort();
   const goTo = (to: string) => {
     if (!to) return set({ exit: null });
     const entry = entriesOf(to)[0];
-    if (entry) set({ exit: { to, entry, beam: exit?.beam ?? beam, onlyIf: exit?.onlyIf ?? [], carrying: exit?.carrying ?? [], locked: exit?.locked ?? null } });
+    // (the rest of the exit, its transition among it, stays as it is)
+    if (entry) set({ exit: { onlyIf: [], carrying: [], locked: null, ...exit, to, entry, beam: exit?.beam ?? beam, door } });
   };
 
   const gated = exit !== null && exit.onlyIf.length + exit.carrying.length > 0;
@@ -267,8 +289,10 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
         <h4 class="rule" style={{ '--colour': '#ffbb99' }}><span>{beam ? 'Beams to' : 'Goes to'}</span></h4>
         <dl class="rows">
           <div><dt>Goes to</dt><dd>{exit ? `${names[exit.to] ?? exit.to} · ${exit.entry}` : 'nowhere yet'}</dd></div>
+          {exit?.door && <div><dt>Door</dt><dd>{nameOf(c, exit.door)}</dd></div>}
           {onlyIf && <div><dt>Only if</dt><dd>{onlyIf}</dd></div>}
         </dl>
+        {exit && <TransitionRow exit={exit} set={set} onPreview={onPreview} />}
         {exit?.locked && (
           <>
             <h4 class="rule" style={{ '--colour': '#cc6666' }}><span>While locked</span></h4>
@@ -294,6 +318,17 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
           </select>
         )}
       </div>
+      {(doors.length > 0 || door !== null) && (
+        <div class="hotspot-row">
+          {/* (until it goes somewhere there is no exit to write the door into: the one shown is written with where it goes) */}
+          <select aria-label="Door" value={door ?? ''} disabled={!exit} title={exit ? undefined : 'the door it opens once it goes somewhere'}
+            onChange={e => exit && set({ exit: { ...exit, door: e.currentTarget.value || null } })}>
+            <option value="">none</option>
+            {(door === null ? doors : optionsWith(doors, door)).map(id => <option key={id} value={id}>{nameOf(c, id)}</option>)}
+          </select>
+        </div>
+      )}
+      <TransitionRow exit={exit} set={set} onPreview={onPreview} />
       {exit && (
         <>
           <h4 class="rule" style={{ '--colour': '#ff9944' }}><span>Only if</span></h4>
@@ -313,6 +348,37 @@ function ExitRows({ c, scene, rules, beam, names, crew, speaker, items, set }: {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * How the view changes screen as the team goes through: picked once the exit goes somewhere, and never for a beam, which has its
+ * own effect. The view build shows it, disabled.
+ */
+function TransitionRow({ exit, set, onPreview }: {
+  exit: HotspotExit | null;
+  set(next: Partial<HotspotRules>): void;
+  onPreview(exit: HotspotExit): void;
+}): JSX.Element {
+  const why = exit?.beam ? 'a beam has its own effect' : exit ? undefined : 'how the view changes once it goes somewhere';
+  return (
+    <div class="hotspot-row">
+      <label class="scene-option">
+        Transition
+        <select aria-label="Transition" value={exit?.beam ? 'cut' : exit?.transition ?? 'cut'} disabled={VIEW_ONLY || !exit || exit.beam} title={why}
+          onChange={e => {
+            if (!exit || exit.beam) return;
+            const v = e.currentTarget.value as TransitionKind;
+            const { transition: _was, ...rest } = exit;
+            set({ exit: v === 'cut' ? rest : { ...rest, transition: v } });
+          }}>
+          {TRANSITIONS.map(t => <option key={t} value={t}>{TRANSITION_NAMES[t]}</option>)}
+        </select>
+      </label>
+      {/* (a cut and a beam have nothing to show; the view build previews too) */}
+      <button type="button" class="scene-button" disabled={!exit || exit.beam || (exit.transition ?? 'cut') === 'cut'}
+        onClick={() => exit && onPreview(exit)}>Preview</button>
+    </div>
   );
 }
 

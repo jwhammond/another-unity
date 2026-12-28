@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { AdviceSetting, ConversationDef, GameContent, ResponseState, StartupActionDef, Vec2 } from '../content/types';
+import type { AdviceSetting, ConversationDef, GameContent, ResponseState, StartupActionDef, TransitionKind, Vec2 } from '../content/types';
 import { normalizeSeed } from './rng';
 import { newComputerState } from './computer';
+import { initialRouteState, routeStartPos, type RouteState } from './routes';
 import { newShipState, type ShipState, type Vec3i } from './ship';
 
 export const STATE_VERSION = 5;
@@ -75,6 +76,8 @@ export interface PendingScreen {
   stepIn?: boolean;
   stay?: boolean;
   gameOver?: number;
+  /** How the view shows the change (absent: a cut); never with $ship. */
+  transition?: TransitionKind;
 }
 
 export interface WorldState {
@@ -128,6 +131,8 @@ export interface WorldState {
   ship: ShipState;
   /** The story flags' values (content.flags); a bool is 0 or 1. */
   flags: Record<string, number>;
+  /** How far along its route each object with one is, in content order. Absent from a game with no routes. */
+  routes?: Record<string, RouteState>;
 }
 
 /** The (situation, key) pairs of a conversation's responses, in file order. */
@@ -164,9 +169,11 @@ export function createInitialState(c: GameContent, seed?: number, opts: { onShip
   for (const d of Object.values(c.objects)) {
     const inventory = d.inventory ?? false;
     const screen = inventory ? null : d.screen;
+    // (a routed object starts on its route)
+    const start = screen ? routeStartPos(c, d) : null;
     objects[d.id] = {
       screen,
-      pos: d.at && screen ? marker(screen, d.at) : { ...(d.pos ?? { x: 0, z: 0 }) },
+      pos: start ?? (d.at && screen ? marker(screen, d.at) : { ...(d.pos ?? { x: 0, z: 0 }) }),
       state: d.state ?? 0,
       active: d.active ?? true,
       inventory,
@@ -205,6 +212,9 @@ export function createInitialState(c: GameContent, seed?: number, opts: { onShip
   const ent = c.ship ? objects[c.ship.data.astro.enterprise] : undefined;
   if (ent) ent.universe = { ...ship.pos };
 
+  const routed = Object.values(c.objects).filter(d => d.route);
+  const routes = routed.length > 0 ? { routes: Object.fromEntries(routed.map(d => [d.id, initialRouteState(d.route!)])) } : {};
+
   return {
     version: STATE_VERSION,
     tick: 0,
@@ -237,5 +247,6 @@ export function createInitialState(c: GameContent, seed?: number, opts: { onShip
     onShip: onShip ? { gameOver: null } : null,
     ship,
     flags: startFlags(c),
+    ...routes,
   };
 }

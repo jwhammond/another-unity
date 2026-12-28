@@ -291,13 +291,26 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .scene-cursor { margin-left: auto; font-size: 13px; color: #aaaeff; white-space: nowrap; }
 /* (the picture fits the stage both ways, at 4:3) */
 .scene-stage { flex: 1; min-height: 0; container-type: size; display: flex; align-items: flex-start; justify-content: center; }
-.scene-picture { position: relative; width: min(100cqw, 100cqh * 4 / 3); aspect-ratio: 4 / 3; background: #3a3a3a; overflow: hidden; user-select: none; }
+/* (a wide scene's picture is as tall as a 640 one's, less its scrollbar's room (--scroll-gutter, set with its aspect-ratio as it
+   is drawn), and scrolls across) */
+.scene-scroll { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.scene-picture { position: relative; width: calc(min(100cqw, (100cqh - var(--scroll-gutter, 0px)) * 4 / 3) * var(--scene-width, 640) / 640); aspect-ratio: 4 / 3; background: #3a3a3a; overflow: hidden; user-select: none; }
 .scene-picture img,
 .scene-blank { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scene-blank { display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
 .scene-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+/* (the filter or a previewed transition, over the 640 view of the plate and under the geometry, which a transition hides; a
+   stacking context of its own, so the CRT's z-index keeps it under the geometry drawn after it) */
+.scene-look { position: absolute; top: 0; bottom: 0; pointer-events: none; isolation: isolate; }
+.scene-look canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* (on a wide scene, the 640 columns the game shows at this scroll, outlined so the plain picture beside them reads as outside the view; a border drawn
+   above the canvas and the CRT's z-index 42, since an own outline paints under the positioned canvas) */
+.scene-look.wide::after { content: ''; position: absolute; inset: 0; border: 1px solid #ff9966; z-index: 43; pointer-events: none; }
+.scene-picture.previewing .scene-overlay { opacity: 0; }
 .scene-picture[data-tool='select'] .scene-overlay { cursor: default; }
 .scene-overlay text { font-family: Antonio, 'Arial Narrow', sans-serif; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+/* (a floor a room import proposes: dashed, under what can be picked, until it is taken or dismissed) */
+.scene-proposal { fill: rgba(255, 204, 102, 0.12); stroke: #ffcc66; stroke-width: 2; stroke-dasharray: 3 3; pointer-events: none; }
 .scene-label { pointer-events: none; }
 .scene-label text { fill: #000; }
 .scene-picture[data-tool='select'] .scene-hotspot rect,
@@ -317,13 +330,30 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .scene-item-pick { height: 22px; padding: 0 10px; border-radius: 3px; background: #1a1a2a; color: #ffcc66; font-size: 13px; text-transform: none; }
 .scene-item-pick[aria-pressed='true'] { background: #ffcc66; color: #000; }
 .scene-item-tool .empty { margin: 0; }
+
+/* the Route tool: its options beside the tools, its stops listed, the picked stop's fields; the route on the picture */
+.scene-route-tool { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.scene-route-tool .empty { margin: 0; }
+.scene-route-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.scene-route-options .scene-option:first-child { margin-left: 0; }
+.scene-route-options .scene-button { margin-top: 0; background: #99ddff; }
+.scene-route-options .scene-option input[type='number'] { width: 52px; }
+.scene-route-points { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.scene-route-points li { flex: 0 1 220px; }
+.scene-route-tool [aria-label='Route point'] { max-width: 320px; }
+.scene-route-tool .rows dd input,
+.scene-route-tool .rows dd select { font: inherit; font-size: 13px; text-transform: none; padding: 1px 4px; background: #111; color: #fff; border: 1px solid #444; border-radius: 3px; }
+.scene-route-tool .rows dd input { width: 58px; }
+.scene-route-tool [aria-label='Route point'] .scene-button { background: #cc6666; }
+.scene-route text { font-size: 9px; }
+.scene-picture[data-tool='route'] .scene-route-point circle { cursor: move; }
 .scene-items { margin: 0 0 4px; padding: 0; list-style: none; }
 .scene-items button { width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; border-radius: 3px; background: none; color: #aaaeff; font-size: 14px; line-height: 20px; text-align: left; }
 .scene-items button:hover { background: #1a1a2a; }
 .scene-items button[aria-pressed='true'] { background: var(--amber); color: #000; }
 .scene-button { height: 24px; margin-top: 4px; padding: 0 10px; border-radius: 12px 3px 3px 12px; background: #77dd99; font-size: 13px; }
-.scene-scale-row { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 22px; color: #ff9944; }
-.scene-scale-row > span:first-child { width: 34px; }
+.scene-scale-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; font-size: 14px; line-height: 22px; color: #ff9944; }
+.scene-scale-row > span:first-child { width: 48px; }
 .scene-scale-row label,
 .scene-scale-row .value { display: inline-flex; align-items: center; gap: 4px; color: #aaaeff; font-size: 13px; }
 .scene-scale-row input { width: 58px; }
@@ -331,7 +361,11 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 /* the scene screen's background panel, under the picture */
 .scene-background { flex: none; }
 .background-panel { display: flex; flex-direction: column; gap: 6px; }
-.background-buttons { display: flex; gap: 6px; }
+.background-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.background-buttons .scene-option { margin-left: 0; }
+.background-fit { margin: 0; font-size: 13px; line-height: 18px; text-transform: none; color: var(--amber); }
+.background-front { margin-left: 0; align-self: flex-start; }
+.background-front:has(input:disabled) { opacity: 0.45; }
 .background-button { height: 24px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 12px 3px 3px 12px; background: var(--colour); font-size: 14px; }
 .background-button:disabled { opacity: 0.45; }
 
@@ -450,3 +484,51 @@ textarea.script-text:focus { outline: none; border-bottom-color: var(--amber); }
 .item-panel .hotspot-row input.item-id { width: 200px; }
 .item-link { padding: 0; background: none; color: #aaaeff; font-size: 14px; text-decoration: underline; }
 .item-ref { display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; }
+
+/* the timeline screen: the cutscenes | the picked one's preview over its tracks, and its open cue */
+.timeline { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; }
+.cutscene-list,
+.cutscene-detail { min-height: 0; }
+.cutscene-list .scene-items .where { font-size: 12px; opacity: 0.7; }
+.cutscene-editor { display: flex; flex-direction: column; gap: 8px; }
+.cutscene-time { margin-left: auto; font-size: 13px; color: #aaaeff; font-variant-numeric: tabular-nums; }
+/* (the scene's whole width, at most a pixel to a pixel and about half the window's height) */
+.cutscene-picture { position: relative; width: 100%; max-width: min(calc(var(--scene-width, 640) * 1px), calc(48vh * var(--scene-width, 640) / 480)); background: #3a3a3a; overflow: hidden; user-select: none; }
+.cutscene-picture.picking { cursor: crosshair; }
+.cutscene-picture img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cutscene-actor { position: absolute; transform: translate(-50%, -100%); aspect-ratio: 3 / 5; pointer-events: none; }
+.cutscene-actor svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: #ffcc66; stroke-width: 5; stroke-linecap: round; }
+.cutscene-actor-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; line-height: 13px; color: #fff; text-transform: none; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+/* (the game's view: what a caption, card and fade cover; on a wide scene a window, the rest dimmed) */
+.cutscene-view { position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: size; pointer-events: none; }
+.cutscene-view.wide { outline: 2px solid #ff9966; outline-offset: -2px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); }
+.cutscene-view > * { --au-u: 2.5cqw; text-transform: none; }
+.cutscene-line { margin: 4px 0 0; min-height: 18px; font-size: 14px; line-height: 18px; color: #f4e9dc; text-transform: none; }
+.cutscene-line b { margin-right: 6px; font-weight: 400; color: #ff9944; }
+.cutscene-warnings { margin-top: 4px; }
+.cutscene-tracks { display: flex; flex-direction: column; gap: 3px; padding-right: 8px; }
+.cutscene-track { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; align-items: center; }
+.cutscene-track-head { position: relative; display: flex; align-items: center; gap: 4px; font-size: 13px; color: #ff9944; }
+.cutscene-track-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cutscene-add { width: 22px; height: 18px; padding: 0; border-radius: 9px; background: var(--peach); font-size: 14px; line-height: 16px; }
+.cutscene-add-menu { position: absolute; left: 100%; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: #000; border: 1px solid #ff9966; border-radius: 4px; }
+.cutscene-add-menu button { height: 20px; padding: 0 8px; background: #ff9966; font-size: 12px; text-align: left; white-space: nowrap; }
+.cutscene-ruler,
+.cutscene-lane { position: relative; border-radius: 3px; cursor: ew-resize; touch-action: none; }
+.cutscene-ruler { height: 18px; border-bottom: 2px solid rgb(255 153 102 / 0.5); }
+.cutscene-lane { height: 22px; background: #11111c; }
+.cutscene-tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; line-height: 14px; color: #aaaeff; pointer-events: none; }
+.cutscene-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+.cutscene-key { position: absolute; top: 3px; bottom: 3px; min-width: 6px; padding: 0 4px; border-radius: 3px; background: #ff9966; color: #000; font-size: 11px; line-height: 16px; text-align: left; text-transform: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; touch-action: none; }
+.cutscene-key.instant { width: 4px; min-width: 4px; margin-left: -2px; padding: 0; background: #ffcc66; }
+.cutscene-key[data-draggable='true'] { cursor: grab; }
+.cutscene-key[aria-pressed='true'] { box-shadow: 0 0 0 2px #000, 0 0 0 3px #fff; }
+.cue-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cue-fields .scene-option { margin-left: 0; }
+.cue-fields .cue-text input { width: 260px; }
+.cue-fields textarea { font: inherit; font-size: 13px; text-transform: none; padding: 1px 4px; background: #111; color: #fff; border: 1px solid #444; border-radius: 3px; }
+.cue-yaml { margin: 0; padding: 6px 8px; border-radius: 3px; background: #111; color: #ddd; font-size: 12px; line-height: 16px; text-transform: none; white-space: pre-wrap; }
+.problem-link { font-size: inherit; color: inherit; }
+.cutscene-stage { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+.cutscene-side { min-width: 0; }
+.cutscene-side .scene-note { margin: 0; }

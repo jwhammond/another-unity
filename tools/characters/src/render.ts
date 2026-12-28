@@ -73,7 +73,7 @@ export async function renderFrames(c: Character, out: string, jobs?: AnimJob[], 
 /** One animation of a card as presentation.yaml has it, its image relative to the card's directory. */
 /** `hand`: by frame, where the right hand is (fractions of the cell from its top left) on the frames it holds a thing, else null. */
 export type HandTrack = ([number, number] | null)[];
-export interface CardAnimEntry { image: string; frames: number; columns?: number; scale: number; cell: [number, number]; anchor: [number, number]; delays: number[]; loop: boolean; next?: number; hand?: HandTrack }
+export interface CardAnimEntry { image: string; frames: number; columns?: number; scale: number; cell: [number, number]; anchor: [number, number]; delays: number[]; loop: boolean; next?: number; stride?: number; hand?: HandTrack }
 /** A card as presentation.yaml's art.cards has it (engine/src/view/package.ts), its images relative to the card's directory. */
 export interface CardEntry { image: string; frames: number; anchor: [number, number]; pixelHeight: number; anims: Record<string, CardAnimEntry> }
 
@@ -87,7 +87,7 @@ export function cardEntry(jobs: AnimJob[], prefix: string, ext = 'webp'): CardEn
     anims[String(j.anim)] = {
       image: `${prefix}/${j.anim}.${ext}`, frames: j.frames, ...(columns < j.frames ? { columns } : {}),
       // (each its own arrays: shared ones would be written as YAML aliases, and a card has more than a parser allows)
-      scale: RENDER.scale, cell: [w, h], anchor: [...anchor], delays: [...j.delays], loop: j.loop, ...(j.next !== undefined ? { next: j.next } : {}),
+      scale: RENDER.scale, cell: [w, h], anchor: [...anchor], delays: [...j.delays], loop: j.loop, ...(j.next !== undefined ? { next: j.next } : {}), ...(j.stride !== undefined ? { stride: j.stride } : {}),
     };
   }
   return { image: `${prefix}/still.${ext}`, frames: 1, anchor, pixelHeight: h / RENDER.scale, anims };

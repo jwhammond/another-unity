@@ -18,6 +18,8 @@ export interface DebugHandle {
   skipLine(): boolean;
   /** How many actions the input has started (Input.started): a test checks its click took. */
   started(): number;
+  /** The cutscene playing and how far in it is, in seconds of game time (Session.cutscenePlaying); null while none plays. */
+  cutscene(): { id: string; seconds: number } | null;
   /** The transcript's lines, oldest first: subtitles at 4× can come and go between two checks. */
   heard(): string[];
   /** The time the room's animations play on, in ms (`Stage.animationTime`): a test that times one reads this, not the wall clock, which a loaded machine's slow frames outrun. */
@@ -232,6 +234,7 @@ export function exposeDebug(session: Session, renderer: WebGLRenderer, canvas: H
       return true;
     },
     started: () => session.input.started,
+    cutscene: () => session.cutscenePlaying(),
     heard: () => session.store.state.transcript.map(l => l.text),
     animationTime: () => session.stage.animationTime,
     speed: () => session.clock.speed,

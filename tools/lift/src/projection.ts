@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { CENTER_X, FOCAL_PX, NEAR_Y, Projection as MetricProjection, round3, type PixelFit } from '@another-unity/engine';
+import { CENTER_X, focalLength, NEAR_Y, Projection as MetricProjection, round3, type PixelFit } from '@another-unity/engine';
 
 export { CENTER_X, FLAT_DEPTH, FOCAL_PX, NEAR_Y, round3 } from '@another-unity/engine';
 
@@ -10,7 +10,7 @@ export const MIN_SLOPE = 0.05;
 /** A fit further than this (in scale units) from the polygons' scales is worth a look. */
 export const MAX_RMS = 8;
 
-/** The deepest a fit's back edge may be: depthFactor(topY) = FOCAL_PX / (topY - horizonY). Past it the horizon moves up (M3 Decision 7). */
+/** The deepest a fit's back edge may be: depthFactor(topY) = focal / (topY - horizonY). Past it the horizon moves up (M3 Decision 7). */
 export const MAX_BACK_DEPTH = 40;
 
 const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places + 0;
@@ -36,7 +36,7 @@ export function fitRows(samples: [number, number][]): { slope: number; horizonY:
   return { slope: round(slope, 6), horizonY: round3(meanY - meanS / slope) };
 }
 
-export type ProjectionOverride = Partial<Pick<ProjectionParams, 'kind' | 'slope' | 'horizonY' | 'meanScale' | 'topY'>>;
+export type ProjectionOverride = Partial<Pick<ProjectionParams, 'kind' | 'slope' | 'horizonY' | 'meanScale' | 'topY' | 'camera'>>;
 
 export interface CameraParams {
   kind: 'perspective' | 'flat';
@@ -58,19 +58,23 @@ export interface ScalePolygon {
 export class Projection extends MetricProjection<ProjectionParams> {
   /** The screen's content: the fitted metric without the fit's numbers. */
   fit(): PixelFit {
-    const { kind, slope, horizonY, meanScale, topY, metersPerPixel } = this.params;
-    return { kind, slope, horizonY, meanScale, topY, metersPerPixel };
+    const { kind, slope, horizonY, meanScale, topY, metersPerPixel, camera, centerX } = this.params;
+    return { kind, slope, horizonY, meanScale, topY, metersPerPixel, ...(camera ? { camera } : {}), ...(centerX !== undefined ? { centerX } : {}) };
   }
 
+  /**
+   * The greybox camera is level even over a pitched scene camera: a level one of focal length focal(), at the fitted
+   * height, draws the pitched floor at the same rows and widths.
+   */
   camera(): CameraParams {
     const p = this.params;
-    const yfov = round(2 * Math.atan(240 / FOCAL_PX), 4);
+    const yfov = round(2 * Math.atan(240 / this.focal()), 4);
     if (p.kind === 'flat') {
       return { kind: 'flat', position: [0, 20, this.toWorld(CENTER_X, 200).z], yfov, horizonY: p.horizonY };
     }
     // the camera is at the floor's z for distance 0, at the height that makes the fitted scales come out
     const height = round3((p.metersPerPixel * 256) / p.slope);
-    return { kind: 'perspective', position: [0, height, round3(FOCAL_PX * this.unitsPerPixel(NEAR_Y))], yfov, horizonY: p.horizonY };
+    return { kind: 'perspective', position: [0, height, round3(this.focal() * this.unitsPerPixel(NEAR_Y))], yfov, horizonY: p.horizonY };
   }
 }
 
@@ -99,7 +103,7 @@ export function fitProjection(polygons: ScalePolygon[], override: ProjectionOver
   const kind = override.kind ?? (slope >= MIN_SLOPE ? 'perspective' : 'flat');
   let fittedHorizon = slope >= MIN_SLOPE ? -intercept / slope : 0;
   const top = override.topY ?? (Number.isFinite(topY) ? topY : 0);
-  const lowest = top - FOCAL_PX / MAX_BACK_DEPTH;
+  const lowest = top - focalLength(override.camera) / MAX_BACK_DEPTH;
   let capped = false;
   if (slope >= MIN_SLOPE && override.horizonY === undefined && override.slope === undefined && fittedHorizon > lowest) {
     // (pivot about the samples' mean row: the scale there stays, and the horizon goes up to the cap)
@@ -116,6 +120,7 @@ export function fitProjection(polygons: ScalePolygon[], override: ProjectionOver
     meanScale: round3(override.meanScale ?? meanS),
     topY: top,
     metersPerPixel,
+    ...(override.camera ? { camera: override.camera } : {}),
     samples: n,
     rms: round3(rms),
     ...(capped ? { capped: true as const } : {}),

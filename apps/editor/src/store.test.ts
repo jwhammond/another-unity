@@ -4,7 +4,7 @@ import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadGame, saveFiles } from './api';
-import { load, useEditor } from './store';
+import { addSaveStep, load, useEditor } from './store';
 
 vi.mock('./api', () => ({ loadGame: vi.fn(), saveFiles: vi.fn() }));
 
@@ -180,6 +180,69 @@ describe('the editor store', () => {
     expect(editor.state.files.get('objects/crew/picard.yaml')?.hash).toBe('h3');
   });
 
+  it('runs the save steps before the save is sent: a file a step writes is in that save', async () => {
+    const order: string[] = [];
+    const removeStep = addSaveStep(async () => {
+      order.push('step');
+      editor.write('rooms/test/room.json', '{ "made": true }\n');
+      return [];
+    });
+    vi.mocked(saveFiles).mockImplementation(async () => {
+      order.push('send');
+      return { ok: true, hashes: { 'objects/crew/picard.yaml': 'h2', 'rooms/test/room.json': 'h3' } };
+    });
+    try {
+      await rename('Jean-Luc');
+      await act(async () => { await editor.save(); });
+    } finally {
+      removeStep();
+    }
+    expect(order).toEqual(['step', 'send']);
+    expect(vi.mocked(saveFiles).mock.calls[0]![0]).toEqual([
+      expect.objectContaining({ path: 'objects/crew/picard.yaml' }),
+      { path: 'rooms/test/room.json', text: '{ "made": true }\n', baseHash: 'h-room' },
+    ]);
+    expect(editor.state.pending.size).toBe(0);
+    expect(editor.state.files.get('rooms/test/room.json')?.hash).toBe('h3');
+  });
+
+  it("shows a save step's problems once the save has gone through, without refusing it; a removed step no longer runs", async () => {
+    vi.mocked(saveFiles).mockResolvedValue({ ok: true, hashes: { 'objects/crew/picard.yaml': 'h2' } });
+    const step = vi.fn(async () => ["can't refit the front map of room: art/rooms/test/room/depth.png is not there"]);
+    const removeStep = addSaveStep(step);
+    const removeBroken = addSaveStep(async () => { throw new Error('the step broke'); });
+    let outcome: Awaited<ReturnType<typeof editor.save>> | undefined;
+    try {
+      await rename('Jean-Luc');
+      await act(async () => { outcome = await editor.save(); });
+    } finally {
+      removeStep();
+      removeBroken();
+    }
+    const problems = ["can't refit the front map of room: art/rooms/test/room/depth.png is not there", 'the step broke'];
+    expect(outcome).toEqual({ ok: true, hashes: { 'objects/crew/picard.yaml': 'h2' }, problems });
+    expect(editor.state.serverErrors).toEqual(problems);
+    expect(editor.state.pending.size).toBe(0);
+
+    // (gone with the next save that goes through)
+    await rename('Locutus');
+    await act(async () => { await editor.save(); });
+    expect(step).toHaveBeenCalledTimes(1);
+    expect(editor.state.serverErrors).toEqual([]);
+  });
+
+  it("a refused save shows its own problems, then the save steps'", async () => {
+    vi.mocked(saveFiles).mockResolvedValue({ ok: false, status: 422, problems: ['rooms/test/room.json: refused'] });
+    const removeStep = addSaveStep(async () => ['the step could not']);
+    try {
+      await rename('Jean-Luc');
+      await act(async () => { await editor.save(); });
+    } finally {
+      removeStep();
+    }
+    expect(editor.state.serverErrors).toEqual(['rooms/test/room.json: refused', 'the step could not']);
+  });
+
   it('a save takes the text of the field being typed in, and leaves the focus there', async () => {
     vi.mocked(saveFiles).mockResolvedValue({ ok: true, hashes: { 'objects/crew/picard.yaml': 'h2' } });
     const field = document.createElement('textarea');
@@ -243,6 +306,14 @@ describe('the editor store', () => {
     await act(() => { editor.addMedia('art/rooms/b.png'); });
     expect(editor.state.media).toEqual(['art/rooms/a.png', 'art/rooms/b.png']);
     expect(editor.state.pending.size).toBe(0);
+  });
+
+  it('frontMade counts the front maps written, through a reload of the game', async () => {
+    const before = editor.state.frontsMade;
+    await act(() => { editor.frontMade(); });
+    expect(editor.state.frontsMade).toBe(before + 1);
+    await act(() => load());
+    expect(editor.state.frontsMade).toBe(before + 1);
   });
 
   it('select changes part of the selection', async () => {

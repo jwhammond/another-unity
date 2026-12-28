@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Every rule list in a game, for the map, the flags table and the checks. */
-import type { FlagTest, GameContent, RuleGroup } from '@another-unity/engine';
+import { cueEffect, type FlagTest, type GameContent, type RuleGroup } from '@another-unity/engine';
 import { checkCarry } from './items';
 
 export interface RuleSource {
-  kind: 'object' | 'conversation';
+  kind: 'object' | 'conversation' | 'cutscene';
   id: string;
   /** For people: which list this is. */
   label: string;
@@ -26,6 +26,9 @@ export function ruleSources(c: GameContent): RuleSource[] {
         out.push({ kind: 'conversation', id: conv.id, label: `${conv.id}: menu ${r.situation}, choice ${r.key}`, groups });
       }
     }
+  }
+  for (const { id, cues } of Object.values(c.cutscenes ?? {})) {
+    out.push({ kind: 'cutscene', id, label: `cutscene ${id}`, groups: [{ do: cues.flatMap(cue => cueEffect(cue.do) ?? []) }] });
   }
   return out;
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 import type { GameContent } from '../content/types';
+import { makeGame, routedWorld } from '../testing/fixture';
+import { advance } from './settle';
 import { COMBAT_SAVE_REFUSED, deserializeState, SaveError, serializeState } from './save';
 import { createInitialState, STATE_VERSION, type WorldState } from './state';
 import { HeadlessPresenter } from './presenter';
@@ -103,8 +105,10 @@ describe('saves', () => {
       .toThrow(new SaveError('save does not match this game: object "picard" is on unknown screen "nowhere"'));
   });
 
-  it('rejects a save with a screen change pending', () => {
+  it('rejects a save with a screen change pending, one with a transition too', () => {
     expect(mismatch(s => { s.pendingScreen = { to: 'room', entrance: 'door' }; }))
+      .toThrow(new SaveError('save has a screen change pending'));
+    expect(mismatch(s => { s.pendingScreen = { to: 'room', entrance: 'door', transition: 'fade' }; }))
       .toThrow(new SaveError('save has a screen change pending'));
   });
 
@@ -284,5 +288,48 @@ describe('saves and combat (Plan 23 R4)', () => {
     expect(COMBAT_SAVE_REFUSED).toBe("You can't save during combat.");
     world.state.ship.combat = null;
     expect(() => world.save()).not.toThrow();
+  });
+});
+
+describe('route progress in saves', () => {
+  it('round-trips route progress', async () => {
+    const w = routedWorld();
+    await advance(w, 1);
+    expect(deserializeState(w.save(), w.content).routes).toEqual(w.state.routes);
+  });
+
+  it('keeps a stopped route stopped', () => {
+    const c = routedWorld().content;
+    const s = { ...createInitialState(c), routes: { extra: { at: 1, ticks: 7, stopped: true as const } } };
+    expect(deserializeState(serializeState(s), c).routes).toEqual(s.routes);
+  });
+
+  it('loads a save from before routes with each route at its start (Review Focus 2)', () => {
+    const c = routedWorld().content;
+    const old = createInitialState(c);
+    delete old.routes;
+    expect(deserializeState(serializeState(old), c).routes).toEqual({ extra: { at: 0, ticks: 0 } });
+  });
+
+  it('drops progress for a route that has gone, and restarts one whose point has gone (Review Focus 2)', () => {
+    const c = routedWorld().content;
+    // (the route has two points, so 2 is the first that isn't one of them)
+    for (const at of [2, 5]) {
+      const s = { ...createInitialState(c), routes: { extra: { at, ticks: 30 }, picard: { at: 0, ticks: 9 } } };
+      expect(deserializeState(serializeState(s), c).routes).toEqual({ extra: { at: 0, ticks: 0 } });
+    }
+    const unrouted = makeGame([{ id: 'extra', name: 'Extra', screen: 'room' }]);
+    const s = { ...createInitialState(unrouted), routes: { extra: { at: 0, ticks: 1 } } };
+    expect('routes' in deserializeState(serializeState(s), unrouted)).toBe(false);
+  });
+
+  it('writes no routes into the save of a game without them', () => {
+    expect(serializeState(createInitialState(makeGame([])))).not.toContain('"routes"');
+  });
+
+  it('refuses malformed route progress', () => {
+    const c = routedWorld().content;
+    const bad = { ...createInitialState(c), routes: { extra: { at: -1, ticks: 0 } } };
+    expect(() => deserializeState(serializeState(bad), c)).toThrow(/^save is malformed: routes\.extra\.at: /);
   });
 });

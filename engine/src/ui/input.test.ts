@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
-import type { ObjectDef } from '../content/types';
+import type { CutsceneDef, ObjectDef } from '../content/types';
+import { runCutscene } from '../sim/cutscene';
 import type { HeadlessPresenter } from '../sim/presenter';
 import { flush, settle } from '../sim/settle';
 import type { World } from '../sim/world';
@@ -471,5 +472,83 @@ describe('Input', () => {
     await settle(world);
     expect(world.obj('picard').pos).toEqual({ x: 2, z: 0 });
     expect(log(world)).toEqual(['walk picard -> 10,0', 'say picard: Away team here.']);
+  });
+});
+
+describe('Input during a cutscene', () => {
+  /** A world playing `intro` (3 s: a line at 0, the panel's animation at 2), started straight from runCutscene so only the cutscene locks input. */
+  async function playing() {
+    const intro: CutsceneDef = {
+      id: 'intro', screen: 'room', length: 3,
+      cues: [{ t: 0, do: { say: { who: 'picard', text: 'Engage.' } } }, { t: 2, do: { anim: { who: 'panel', play: 3 } } }],
+    };
+    const w = makeWorld([panel, tricorder], { rules: { items: { tricorder: 'tricorder' }, lines: {} }, cutscenes: { intro } });
+    const store = new UiStore();
+    let skippedLines = 0;
+    const admin = vi.fn(() => true);
+    const input = new Input(w, store, { skipLine: () => skippedLines++, admin });
+    void runCutscene(w, 'intro', { verb: 'use', target: null, who: 'picard', other: null, walked: false });
+    await flush();
+    return { w, store, input, admin, skippedLines: () => skippedLines };
+  }
+
+  it('takes no action, verb or member while a cutscene runs', async () => {
+    const { w, store, input } = await playing();
+    expect(w.cutscene).not.toBeNull();
+    expect(input.canAct).toBe(false);
+    expect(input.canChangeMode).toBe(false);
+    expect(input.key('l')).toBe(false);
+    expect(input.click({ kind: 'object', id: 'panel' })).toBe(false);
+    expect(store.state.mode).toBe('walk');
+  });
+
+  it('skips the whole cutscene with Escape, even with a line up', async () => {
+    const { w, store, input, admin, skippedLines } = await playing();
+    store.say({ who: 'picard', name: 'Picard', text: 'Engage.' });
+    store.set({ panel: 'transcript' });
+    expect(input.key('Escape')).toBe(true);
+    await flush();
+    expect(w.cutscene).toBeNull();
+    expect(w.obj('panel').anim).toBe(3);
+    // (the line hook was not what Escape ran, nor the panel nor the console)
+    expect(skippedLines()).toBe(0);
+    expect(store.state.panel).toBe('transcript');
+    expect(admin).not.toHaveBeenCalled();
+  });
+
+  it('runs the end states once for Escape pressed twice before the skip goes on', async () => {
+    const { w, input } = await playing();
+    let changed = 0;
+    w.bus.on(e => {
+      if (e.type === 'objectChanged' && e.id === 'panel') changed++;
+    });
+    expect([input.key('Escape'), input.key('Escape')]).toEqual([true, true]);
+    await flush();
+    expect(w.cutscene).toBeNull();
+    expect(changed).toBe(1);
+  });
+
+  it('opens and closes the log with Shift+L: it only shows', async () => {
+    const { w, store, input } = await playing();
+    expect([input.key('L'), store.state.panel]).toEqual([true, 'transcript']);
+    expect([input.key('L'), store.state.panel]).toEqual([true, 'none']);
+    expect(w.cutscene).not.toBeNull();
+  });
+
+  it('skips only the line with Space', async () => {
+    const { w, store, input, skippedLines } = await playing();
+    store.say({ who: 'picard', name: 'Picard', text: 'Engage.' });
+    expect(input.key(' ')).toBe(true);
+    expect(skippedLines()).toBe(1);
+    expect(w.cutscene).not.toBeNull();
+  });
+
+  it('gives input back at the end', async () => {
+    const { w, input } = await playing();
+    input.key('Escape');
+    await flush();
+    expect(w.cutscene).toBeNull();
+    expect(input.canAct).toBe(true);
+    expect(input.canChangeMode).toBe(true);
   });
 });

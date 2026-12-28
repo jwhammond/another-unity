@@ -2,7 +2,7 @@
 import { PerspectiveCamera, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { frameCamera } from './room';
-import { fitQuad, fullyOccluded, maskQuad, type Occluder } from './masks';
+import { fitQuad, floorPointAt, fullyOccluded, maskQuad, type Occluder } from './masks';
 
 /** A mask over rect [x, y, w, h] that is opaque where `solid` says. */
 function mask(rect: [number, number, number, number], depth: number, solid: (x: number, y: number) => boolean = () => true): Occluder {
@@ -36,6 +36,18 @@ describe('fullyOccluded', () => {
     expect(fullyOccluded(card, 250, [{ rect: [80, 80, 200, 200], depth: 300, alpha: null }])).toBe(false);
     expect(fullyOccluded([10, 10, 10, 10], 10, [mask([0, 0, 50, 50], 99)])).toBe(false);
     expect(fullyOccluded(card, 250, [])).toBe(false);
+  });
+});
+
+describe('floorPointAt on a panned view', () => {
+  it('finds the same floor point under a scene pixel whatever the pan', () => {
+    const c = new PerspectiveCamera(60, 640 / 480, 0.1, 100);
+    c.position.set(0, 1.5, 5);
+    frameCamera(c, 120, { width: 1024, x: 0 });
+    const a = floorPointAt(c, 700, 400)!;
+    frameCamera(c, 120, { width: 1024, x: 300 });
+    const b = floorPointAt(c, 700, 400)!;
+    expect(b.distanceTo(a)).toBeLessThan(1e-9);
   });
 });
 

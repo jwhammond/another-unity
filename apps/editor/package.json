@@ -12,6 +12,7 @@
     "@another-unity/engine": "*",
     "@another-unity/greybox": "*",
     "@another-unity/lift": "*",
+    "@another-unity/rooms": "*",
     "@fontsource/antonio": "5.3.0",
     "pngjs": "7.0.0",
     "preact": "^10.25.0",

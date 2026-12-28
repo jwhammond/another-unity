@@ -50,6 +50,24 @@ export interface EditorNotes {
   beams: string[];
   /** The hotspots (by object) that are items lying in the scene (both they and look hotspots are 'object'); left out when none are. */
   items?: string[];
+  /** The depth map the scene's front map was made from; left out without one. */
+  depth?: DepthNotes;
+}
+
+/** How a scene's front map was made from its imported depth map (`art.rooms.<screen>.depth`), to make it again when the floor changes. */
+export interface DepthNotes {
+  /** Rendered camera depth in metres, or an estimate of unknown scale fitted on the floor. */
+  kind: 'metric' | 'relative';
+  /** The depth map's width and height in pixels. */
+  size: [number, number];
+  /** Metric only: the metres a raw 65535 stands for (the far plane). */
+  far?: number;
+  /** Rows of error on the open floor at the 90th percentile. */
+  p90: number;
+  /** How many open-floor pixels p90 was measured over: 0 when the scene had no open floor to check the map against. */
+  samples?: number;
+  /** The editor's frontBasis of the scene it was made for: the front map is stale when the scene's no longer matches. */
+  basis: string;
 }
 
 /** rooms/<world>/<sNN>.json: what tools/greybox builds a room from. */

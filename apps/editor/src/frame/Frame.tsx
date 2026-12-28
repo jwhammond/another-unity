@@ -10,6 +10,7 @@ const TABS: { tab: Tab; label: string; colour: string; later?: boolean }[] = [
   { tab: 'scene', label: 'Scene', colour: '#cc6666' },
   { tab: 'dialogue', label: 'Dialogue', colour: '#9999ff' },
   { tab: 'items', label: 'Items', colour: '#ffaa33' },
+  { tab: 'timeline', label: 'Timeline', colour: '#ff9966' },
   { tab: 'stars', label: 'Stars', colour: '#c6c8ff', later: true },
   { tab: 'hails', label: 'Hails', colour: '#cc9966', later: true },
   { tab: 'battles', label: 'Battles', colour: '#cc99cc', later: true },

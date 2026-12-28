@@ -27,7 +27,7 @@ import { RuleTrace } from '../dev/trace';
 import { parsePresentation, type GamePackage } from '../view/package';
 import { VoiceTable } from '../view/voices';
 import type { SpaceSceneModule } from './combatView';
-import { AUTOSAVE_SLOT, CHANGE_REFUSED, JUMP_REFUSED, SAVE_REFUSED, Session, SWAP_FAILED, type SessionParts } from './session';
+import { AUTOSAVE_SLOT, CHANGE_REFUSED, CUTSCENE_SAVE_REFUSED, JUMP_REFUSED, SAVE_REFUSED, Session, SWAP_FAILED, type SessionParts } from './session';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from './settings';
 import type { FeedbackReport, FeedbackTransport } from './feedback';
 import { planetColours } from './viewscreenImage';
@@ -284,6 +284,18 @@ describe('Session', () => {
     expect(s.clock.now).toBeCloseTo(0.15);
   });
 
+  it("draws the stage the loop's alpha between ticks, and where the sim is while the sim doesn't tick", async () => {
+    const { s } = await start();
+    const frame = vi.spyOn(s.stage, 'frame');
+    s.loop.advance(0);
+    // (25 ms is a tick and half of another)
+    s.loop.advance(25);
+    expect(frame.mock.lastCall![1]).toBeCloseTo(0.5);
+    vi.spyOn(s, 'modal', 'get').mockReturnValue(true);
+    s.loop.advance(50);
+    expect(frame.mock.lastCall![1]).toBe(1);
+  });
+
   it('tears the old game down before building the new one', async () => {
     const { s } = await start();
     const order: string[] = [];
@@ -506,6 +518,31 @@ describe('Session', () => {
     await run(s, 1);
     expect(s.world.content.objects.panel.description?.text).toBe('A shiny panel.');
     expect(s.problems).toEqual([]);
+  });
+
+  it('waits to swap a reload in, and to save, while a cutscene\'s cue outlasts it', async () => {
+    const { s, logs } = await start();
+    const before = s.world;
+    expect(s.canAutosave).toBe(true);
+    s.reloadContent(pkg({ 'objects/panel.yaml': PANEL.replace('A panel.', 'A shiny panel.') }));
+    // (a cue still running past its cutscene's end: World.save refuses until it is done)
+    s.world.cueEffects = 1;
+    expect(s.canAutosave).toBe(false);
+    await run(s, 0.5);
+    expect(s.world).toBe(before);
+    expect(logs.filter(l => l.startsWith('error'))).toEqual([]);
+    s.world.cueEffects = 0;
+    await run(s, 0.1);
+    expect(s.world).not.toBe(before);
+    expect(s.world.content.objects.panel.description?.text).toBe('A shiny panel.');
+  });
+
+  it("says why the admin console's SAVE is refused while a cutscene's cue outlasts it", async () => {
+    const { s } = await start();
+    const saves = s.uiPort().saves!;
+    expect([saves.canSave(), saves.refusal?.()]).toEqual([true, null]);
+    s.world.cueEffects = 1;
+    expect([saves.canSave(), saves.refusal?.()]).toEqual([false, CUTSCENE_SAVE_REFUSED]);
   });
 
   it('lists a hot reload that failed before it reached the session, and drops a pending one', async () => {
@@ -4018,5 +4055,405 @@ describe('feedback', () => {
     await s.uiPort().feedback!.send({ message: 'Hi', email: '', includeSave: true, token: 'tok', trap: '' });
     expect(reports[0]).toMatchObject({ save: '{"autosave":1}', saveNote: 'The game could not be saved just then: this is the last autosave.' });
     expect(reports[0]!.game.combat).toEqual({ scenario: 8, step: null });
+  });
+});
+
+describe('cutscenes in the game', () => {
+  /** `cutscenes/<id>.yaml` files on the mini game's room (or `screen`), with these cues. */
+  const cutscene = (cues: string[], length = 2, screen = 'room'): string => `screen: ${screen}\nlength: ${length}\ncues:\n${cues.map(c => `  - ${c}\n`).join('')}`;
+
+  it('shows the cutscene in the store, and clears it at the end', async () => {
+    const { s } = await start({
+      'cutscenes/intro.yaml': cutscene([
+        '{ t: 0, do: { caption: { text: Stardate, style: serial } } }',
+        '{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }',
+        '{ t: 1, do: { fade: { to: clear, seconds: 0.25 } } }',
+        '{ t: 1, do: { card: { lines: [Chapter One] } } }',
+      ]),
+    });
+    expect(s.store.state.cutscene).toBeNull();
+    expect(s.playCutscene('intro')).toBe(true);
+    await run(s, 0.2);
+    expect(s.store.state.cutscene).toEqual({ caption: { text: 'Stardate', style: 'serial' }, card: null, fade: null });
+    // (it began once the queue ran, after the first frame's ticks)
+    expect(s.cutscenePlaying()).toEqual({ id: 'intro', seconds: 0.1 });
+    await run(s, 0.5);
+    expect(s.store.state.cutscene?.fade).toEqual({ colour: 'black', opacity: 1, seconds: 0.5 });
+    await run(s, 0.5);
+    // (to clear: from the colour it had)
+    expect(s.store.state.cutscene).toMatchObject({ card: { lines: ['Chapter One'], style: 'plain' }, fade: { colour: 'black', opacity: 0, seconds: 0.25 } });
+    await run(s, 1);
+    expect(s.store.state.cutscene).toBeNull();
+    expect(s.cutscenePlaying()).toBeNull();
+  });
+
+  it("clears the line and stops the cutscene's sounds when it ends or is skipped", async () => {
+    const { s } = await start({
+      'cutscenes/intro.yaml': cutscene([`{ t: 0, do: { say: { who: picard, text: "${'A long line. '.repeat(10)}" } } }`], 0.5),
+      'cutscenes/again.yaml': cutscene([`{ t: 0, do: { say: { who: picard, text: "${'Another long line. '.repeat(10)}" } } }`], 3),
+    });
+    const stops = vi.spyOn(s.presenter, 'stopCutsceneSounds');
+    s.playCutscene('intro');
+    await run(s, 0.2);
+    expect(s.store.state.subtitle?.who).toBe('picard');
+    await run(s, 0.5);
+    expect(s.store.state.subtitle).toBeNull();
+    expect(stops).toHaveBeenCalledTimes(1);
+    await run(s, 0.2);
+    // (and skipped)
+    s.playCutscene('again');
+    await run(s, 0.2);
+    expect(s.store.state.subtitle?.who).toBe('picard');
+    expect(s.input.key('Escape')).toBe(true);
+    await run(s, 0.1);
+    expect([s.world.cutscene, s.store.state.subtitle, s.store.state.cutscene]).toEqual([null, null, null]);
+    expect(stops).toHaveBeenCalledTimes(2);
+  });
+
+  it('has ended, world.cutscene null, when a skip ends it with an act cue still running: nothing after is the cutscene\'s', async () => {
+    const { s } = await start({
+      'objects/talker.yaml': 'id: talker\nname: Talker\nscreen: room\non:\n  use:\n    - do:\n        - say: { who: picard, text: "One." }\n        - say: { who: picard, text: "Two." }\n',
+      'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { act: { verb: use, object: talker } } }'], 3),
+    });
+    const atEnd: unknown[] = [];
+    s.world.bus.on(e => {
+      if (e.type === 'cutsceneEnded') atEnd.push([s.world.cutscene, s.world.skipHeld?.id ?? null]);
+    });
+    s.playCutscene('intro');
+    await run(s, 0.2);
+    expect(s.store.state.subtitle?.text).toBe('One.');
+    s.input.key('Escape');
+    await run(s, 0.1);
+    // (ended while the act cue still held its rule: the presenter keeps a sound for the cutscene only while world.cutscene is set, so
+    // none the act cue or the rule plays from here is stopped as the cutscene's, browserPresenter.test.ts)
+    expect(atEnd).toEqual([[null, 'intro']]);
+    await run(s, 1);
+    expect([s.world.cutscene, s.world.skipHeld, s.world.busy]).toEqual([null, null, false]);
+  });
+
+  it('stops the leader first, as a command does', async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { caption: { text: Stardate } } }']) });
+    const halt = vi.spyOn(s.world, 'halt');
+    expect(s.playCutscene('intro')).toBe(true);
+    expect(halt).toHaveBeenCalledWith('picard');
+  });
+
+  it("draws the card over the HUD's line, which says nothing while one plays", async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { card: { lines: [Chapter One], style: serial } } }'], 1) });
+    const root = document.body.appendChild(document.createElement('div'));
+    act(() => render(h(GameUi, { ui: s.uiPort() }), root));
+    expect(root.querySelector('.au-action')).not.toBeNull();
+    s.playCutscene('intro');
+    await run(s, 0.2);
+    act(() => {});
+    const hud = root.querySelector('.au-hud')!;
+    // (the HUD's first child: the fade under the HUD, the card lifted over it by cutscene.css)
+    expect(hud.firstElementChild?.className).toBe('au-fade');
+    expect(root.querySelector('.au-card')?.getAttribute('data-style')).toBe('serial');
+    expect(root.querySelector('.au-action')).toBeNull();
+    await run(s, 1);
+    act(() => {});
+    expect(root.querySelector('.au-card')).toBeNull();
+    expect(root.querySelector('.au-action')).not.toBeNull();
+    act(() => render(null, root));
+    root.remove();
+  });
+
+  it('neither opens the admin console nor autosaves during a cutscene', async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { caption: { text: Stardate } } }'], 1) });
+    await run(s, 0.1);
+    s.playCutscene('intro');
+    await run(s, 0.2);
+    expect(s.canAutosave).toBe(false);
+    // (the bar's Admin)
+    expect(s.uiPort().settings!.openAdmin()).toBe(false);
+    expect(s.store.state.panel).toBe('none');
+    await run(s, 1);
+    expect(s.world.cutscene).toBeNull();
+    expect(s.canAutosave).toBe(true);
+    expect(s.uiPort().settings!.openAdmin()).toBe(true);
+  });
+
+  describe('an opaque fade at the end', () => {
+    const BLACK = { caption: null, card: null, fade: { colour: 'black', opacity: 1, seconds: 0.5 } };
+    /** The store's cutscene view at each `cutsceneEnded` and `screenChanged`, taken once the session and the stage have had it. */
+    const watch = (s: Session) => {
+      const seen: [string, unknown][] = [];
+      s.world.bus.on(e => {
+        if (e.type === 'cutsceneEnded' || e.type === 'screenChanged') seen.push([e.type, s.store.state.cutscene]);
+      });
+      return seen;
+    };
+    /** The stage holds the frame left from the next screen change until the test lets it go (the room drawn); returns what lets it go. */
+    const holdFrame = (s: Session): (() => void) => {
+      let holding = false;
+      vi.spyOn(s.stage, 'holding', 'get').mockImplementation(() => holding);
+      s.world.bus.on(e => { if (e.type === 'screenChanged') holding = true; });
+      return () => { holding = false; };
+    };
+
+    it('stays over the room until the next scene is drawn', async () => {
+      const { s } = await start({
+        'objects/exit.yaml': 'id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - screen: { to: hall, entrance: entry }\n',
+        'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+      });
+      const seen = watch(s);
+      const drawn = holdFrame(s);
+      void s.world.act('use', { target: 'exit', who: 'picard' });
+      await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+      // (the room isn't shown unfaded between the end and the change)
+      expect(seen).toEqual([['cutsceneEnded', BLACK], ['screenChanged', BLACK]]);
+      await run(s, 0.5);
+      expect([s.world.busy, s.store.state.cutscene]).toEqual([false, BLACK]);
+      drawn();
+      await run(s, 0.1);
+      expect(s.store.state.cutscene).toBeNull();
+    });
+
+    it("goes as the stage lets go of the frame left, not waiting for the art past the hold's limit", async () => {
+      const { s } = await start({
+        'objects/exit.yaml': 'id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - screen: { to: hall, entrance: entry }\n',
+        'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+      });
+      const drawn = holdFrame(s);
+      // (the next room's art never comes: the stage swapped at its limit, and artDone waits on)
+      s.world.bus.on(e => {
+        if (e.type === 'screenChanged') s.stage.artDone = new Promise<void>(() => {});
+      });
+      void s.world.act('use', { target: 'exit', who: 'picard' });
+      await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+      await run(s, 0.3);
+      expect(s.store.state.cutscene).toEqual(BLACK);
+      drawn();
+      await run(s, 0.1);
+      expect(s.store.state.cutscene).toBeNull();
+    });
+
+    it('stays until the stage swaps in the next room, its art loaded', async () => {
+      let plate: (() => void) | null = null;
+      const artLoaders = {
+        texture: (url: string) => (url === 'hall.png' ? new Promise<Texture>(resolve => { plate = () => resolve(new Texture()); }) : Promise.resolve(new Texture())),
+        model: async () => new Object3D(),
+      };
+      const p = pkg({
+        'objects/exit.yaml': 'id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - screen: { to: hall, entrance: entry }\n',
+        'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+      });
+      const s = await Session.start({ ...p, assets: new AssetIndex([['art/hall.png', 'hall.png']]), presentation: parsePresentation('art:\n  rooms:\n    hall: { plate: art/hall.png }\n') }, { saves: await SaveSlots.open('mini', new IDBFactory()), artLoaders });
+      void s.world.act('use', { target: 'exit', who: 'picard' });
+      await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+      await run(s, 0.3);
+      // (the hall's plate is still coming: the stage holds the room left, and the fade stays over it)
+      expect([s.stage.holding, s.store.state.cutscene]).toEqual([true, BLACK]);
+      plate!();
+      await s.stage.artDone;
+      await run(s, 0.1);
+      expect([s.stage.holding, s.store.state.cutscene]).toEqual([false, null]);
+    });
+
+    it('stays over a dissolve until it is done, so the room left is not shown under it', async () => {
+      const { s } = await start({
+        'objects/exit.yaml': 'id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - screen: { to: hall, entrance: entry, transition: dissolve }\n',
+        'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+      });
+      void s.world.act('use', { target: 'exit', who: 'picard' });
+      await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+      await run(s, 0.2);
+      // (the stage has let go of the frame left, but the dissolve's way in still shows it)
+      expect([s.stage.holding, s.stage.transition?.kind, s.store.state.cutscene]).toEqual([false, 'dissolve', BLACK]);
+      await expect.poll(async () => { await run(s, 0.1); return s.stage.transition; }).toBeNull();
+      await run(s, 0.1);
+      expect(s.store.state.cutscene).toBeNull();
+    });
+
+    it('goes once a fade or the doors start their way in, not while the way out still shows the room left', async () => {
+      for (const transition of ['fade', 'doors']) {
+        const { s } = await start({
+          'objects/exit.yaml': `id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - screen: { to: hall, entrance: entry, transition: ${transition} }\n`,
+          'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+        });
+        void s.world.act('use', { target: 'exit', who: 'picard' });
+        await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+        await expect.poll(async () => { await run(s, 0.1); return s.stage.holding; }).toBe(false);
+        // (the hall came in fast: the way out still draws the snapshot of the room left, taken without the fade, so the fade stays over it)
+        await run(s, 0.05);
+        expect([s.stage.holding, s.stage.transition?.kind, s.stage.transition?.phase, s.store.state.cutscene]).toEqual([false, transition, 'out', BLACK]);
+        await expect.poll(async () => { await run(s, 0.05); return s.stage.transition?.phase; }).toBe('in');
+        await run(s, 0.05);
+        expect([s.stage.transition?.kind, s.store.state.cutscene]).toEqual([transition, null]);
+      }
+    });
+
+    it('goes once the world is idle again on the same screen', async () => {
+      const { s } = await start({
+        'objects/dim.yaml': 'id: dim\nname: Dim\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - cutscene: outro\n        - say: { who: picard, text: "In the dark." }\n',
+        'cutscenes/outro.yaml': cutscene(['{ t: 0.5, do: { fade: { to: black, seconds: 0.5 } } }'], 1),
+      });
+      const seen = watch(s);
+      void s.world.act('use', { target: 'dim', who: 'picard' });
+      await expect.poll(async () => { await run(s, 0.1); return seen.length; }).toBe(1);
+      expect(seen).toEqual([['cutsceneEnded', BLACK]]);
+      // (the rule goes on in the dark: a line said after the end)
+      await expect.poll(async () => { await run(s, 0.1); return s.store.state.subtitle?.text; }).toBe('In the dark.');
+      expect(s.store.state.cutscene).toEqual(BLACK);
+      await expect.poll(async () => { await run(s, 0.1); return s.store.state.subtitle; }).toBeNull();
+      await run(s, 0.1);
+      expect([s.world.busy, s.world.state.screen, s.store.state.cutscene]).toEqual([false, 'room', null]);
+    });
+
+    it('is a fade at its full only: one going clear goes at the end, as the rest does', async () => {
+      const { s } = await start({
+        'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { fade: { to: white, seconds: 0.2 } } }', '{ t: 0.5, do: { fade: { to: clear, seconds: 1 } } }'], 1),
+      });
+      const seen = watch(s);
+      s.playCutscene('intro');
+      await run(s, 0.6);
+      expect(s.store.state.cutscene?.fade).toEqual({ colour: 'white', opacity: 0, seconds: 1 });
+      await run(s, 0.7);
+      expect(seen).toEqual([['cutsceneEnded', null]]);
+    });
+
+    it('holds a skip\'s landed fade until the next scene is drawn', async () => {
+      const { s } = await start({
+        'cutscenes/intro.yaml': cutscene(['{ t: 1, do: { fade: { to: black, seconds: 0.5 } } }', '{ t: 2.5, do: { screen: { to: hall, entrance: entry } } }'], 3),
+      });
+      const seen = watch(s);
+      const drawn = holdFrame(s);
+      s.playCutscene('intro');
+      await run(s, 0.3);
+      expect(s.input.key('Escape')).toBe(true);
+      await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+      const landed = { ...BLACK, fade: { ...BLACK.fade, seconds: 0 } };
+      expect(seen).toEqual([['cutsceneEnded', landed], ['screenChanged', landed]]);
+      await run(s, 0.3);
+      expect(s.store.state.cutscene).toEqual(landed);
+      drawn();
+      await run(s, 0.1);
+      expect(s.store.state.cutscene).toBeNull();
+    });
+  });
+
+  it("sets the scene's filter in the store as the team arrives", async () => {
+    const filtered = (): GamePackage => {
+      const p = pkg({ 'objects/exit.yaml': 'id: exit\nname: Exit\nscreen: room\nat: door\non:\n  use:\n    - do:\n        - screen: { to: hall, entrance: entry }\n' });
+      p.presentation = parsePresentation('art:\n  rooms:\n    room: { filter: film }\n    hall: { filter: crt }\n');
+      return p;
+    };
+    const s = await Session.start(filtered(), { saves: await SaveSlots.open('mini', new IDBFactory()) });
+    // (the world's screen as it is shown, then each screen the team enters)
+    expect(s.store.state.sceneFilter).toBe('film');
+    void s.world.act('use', { target: 'exit', who: 'picard' });
+    await expect.poll(async () => { await run(s, 0.1); return s.world.state.screen; }).toBe('hall');
+    expect(s.store.state.sceneFilter).toBe('crt');
+    // (and none aboard the ship, though the world's screen is still the last one the team was on)
+    const aboard = await Session.start(filtered(), { saves: await SaveSlots.open('mini', new IDBFactory()) });
+    void aboard.world.act('use', { target: 'beam', who: 'picard' });
+    await expect.poll(async () => { await run(aboard, 0.1); return aboard.world.state.onShip; }).not.toBeNull();
+    expect(aboard.store.state.sceneFilter).toBe('none');
+    expect(aboard.stage.artState().filter).toBe('none');
+  });
+
+  it('holds the pan where a pan cue puts it, and lets it follow the leader after', async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { pan: { x: 200 } } }']) });
+    const holds = vi.spyOn(s.stage, 'holdPan');
+    s.playCutscene('intro');
+    await run(s, 0.5);
+    expect(s.panHold).toEqual({ x: 200, seconds: 1 });
+    // (once, not every frame: each call starts the glide again)
+    expect(holds.mock.calls).toEqual([[200, 1]]);
+    await run(s, 2);
+    expect(s.panHold).toBeNull();
+    expect(holds.mock.calls).toEqual([[200, 1], [200, 0], [null]]);
+  });
+
+  it('lands the pan at once on a skip, then lets it go', async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { pan: { x: 200, seconds: 1.5 } } }', '{ t: 1, do: { pan: { x: 40 } } }']) });
+    const holds = vi.spyOn(s.stage, 'holdPan');
+    s.playCutscene('intro');
+    await run(s, 0.3);
+    s.input.key('Escape');
+    await run(s, 0.1);
+    expect(s.world.cutscene).toBeNull();
+    expect(s.panHold).toBeNull();
+    // (the later pan wins, landed at once, and the view follows the leader again)
+    expect(holds.mock.calls.at(-2)).toEqual([40, 0]);
+    expect(holds.mock.calls.at(-1)).toEqual([null]);
+  });
+
+  it("lets go of the pan and the cutscene's view when the world is swapped under it", async () => {
+    const { s } = await start({ 'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { pan: { x: 200 } } }', '{ t: 0, do: { caption: { text: Stardate } } }'], 5) });
+    s.playCutscene('intro');
+    await run(s, 0.3);
+    expect(s.store.state.cutscene).not.toBeNull();
+    const holds = vi.spyOn(s.stage, 'holdPan');
+    // (a load or restart is refused while one plays: this is what one would do if it weren't)
+    vi.spyOn(s as unknown as { refuseUnlessIdle(): void }, 'refuseUnlessIdle').mockImplementation(() => {});
+    await s.restart();
+    expect([s.store.state.cutscene, s.panHold]).toEqual([null, null]);
+    expect(holds).toHaveBeenCalledWith(null);
+    expect(s.cutscenePlaying()).toBeNull();
+  });
+
+  it('plays a cutscene for the dev start', async () => {
+    const { s } = await start({
+      'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { caption: { text: Stardate } } }']),
+      'cutscenes/hall_intro.yaml': cutscene(['{ t: 0, do: { caption: { text: Hall } } }'], 2, 'hall'),
+    });
+    expect(s.playCutscene('nope')).toBe(false);
+    expect(s.playCutscene('hall_intro')).toBe(false);
+    expect(s.playCutscene('intro')).toBe(true);
+    await run(s, 0.2);
+    expect(s.world.cutscene?.id).toBe('intro');
+    // (as an action, the leader's: the world is busy until its end)
+    expect(s.world.cutscene?.ctx).toMatchObject({ verb: 'use', target: null, who: 'picard' });
+    expect(s.world.busy).toBe(true);
+  });
+
+  it("plays the dev start's cutscene once when the screen's startup action plays it too", async () => {
+    // (the startup action says a line first: the dev start's cutscene is asked for before the action has played it)
+    const files = {
+      'screens/room.yaml': 'id: room\nmarkers: { door: { x: 0, z: 0 }, panel: { x: 3, z: 0 } }\nstartup: { combadge: true, action: { verb: use, target: opener } }\n',
+      'objects/opener.yaml': 'id: opener\nname: Opener\nscreen: room\nat: panel\non:\n  use:\n    - do:\n        - say: { who: picard, text: "Here." }\n        - cutscene: intro\n',
+      'cutscenes/intro.yaml': cutscene(['{ t: 0, do: { caption: { text: Stardate } } }'], 1),
+    };
+    const counted = (s: Session) => {
+      const started: string[] = [];
+      s.world.bus.on(e => { if (e.type === 'cutsceneStarted') started.push(e.id); });
+      return started;
+    };
+    // (asked for before: queued behind the action, and dropped when its turn comes)
+    const early = await start(files);
+    const before = counted(early.s);
+    expect([early.s.world.busy, early.s.world.cutscene]).toEqual([true, null]);
+    expect(early.s.playCutscene('intro')).toBe(true);
+    await run(early.s, 6);
+    expect([before, early.s.world.cutscene, early.s.world.busy]).toEqual([['intro'], null, false]);
+    // (asked for while it plays, and after it has played: not again)
+    const late = await start(files);
+    const after = counted(late.s);
+    await expect.poll(async () => { await run(late.s, 0.1); return late.s.world.cutscene?.id; }).toBe('intro');
+    expect(late.s.playCutscene('intro')).toBe(true);
+    await run(late.s, 2);
+    expect([late.s.world.cutscene, late.s.world.busy]).toEqual([null, false]);
+    expect(late.s.playCutscene('intro')).toBe(true);
+    await run(late.s, 2);
+    expect([after, late.s.world.cutscene, late.s.world.busy]).toEqual([['intro'], null, false]);
+    // (another visit to the screen: its startup action plays it again, and the dev start's still doesn't)
+    late.s.world.jump('hall', 'entry');
+    late.s.world.jump('room', 'door');
+    expect(late.s.playCutscene('intro')).toBe(true);
+    await run(late.s, 6);
+    expect(after).toEqual(['intro', 'intro']);
+    expect([late.s.world.cutscene, late.s.world.busy]).toEqual([null, false]);
+  });
+
+  it('plays a game with no cutscenes as before: nothing in the store, no pan held', async () => {
+    const { s } = await start();
+    const holds = vi.spyOn(s.stage, 'holdPan');
+    s.store.set({ mode: 'look' });
+    s.input.click({ kind: 'object', id: 'panel' });
+    await run(s, 2.5);
+    expect([s.store.state.cutscene, s.panHold, s.cutscenePlaying()]).toEqual([null, null, null]);
+    expect(holds).not.toHaveBeenCalled();
   });
 });

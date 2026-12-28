@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** A scene as the editor draws it, in the engine's 640×480 pixels, and the engine's files for it: its screen and its room. */
-import { Projection as PixelProjection, type ObjectDef, type PixelPolygon, type ScreenDef, type Vec2 } from '@another-unity/engine';
-import { triangulate } from '@another-unity/lift/floor';
-import { fitProjection, round3, type ScalePolygon } from '@another-unity/lift/projection';
+/**
+ * A scene as the editor draws it, in the engine's pixels (480 tall, 640 wide or, panned across, up to MAX_SCENE_WIDTH), and
+ * the engine's files for it: its screen and its room.
+ */
+import { MAX_SCALE, MAX_SCENE_WIDTH, Projection as PixelProjection, type ObjectDef, type PixelPolygon, type SceneCamera, type ScreenDef, type Vec2 } from '@another-unity/engine';
+import { selfCrossing, triangulate } from '@another-unity/lift/floor';
+import { fitProjection, Projection, round3, type ScalePolygon } from '@another-unity/lift/projection';
 // (types only: room.ts reads files with node modules, and this runs in the browser)
-import type { EditorNotes, Hotspot, RoomFile, RoomRegion } from '@another-unity/lift/room';
+import type { DepthNotes, EditorNotes, Hotspot, RoomFile, RoomRegion } from '@another-unity/lift/room';
 
 export interface Px {
   x: number;
@@ -34,12 +37,18 @@ export interface SceneDraft {
   id: string;
   world: string;
   kind: 'walkable' | 'click';
+  /** A walkable scene wider than the view, in pixels (641 to MAX_SCENE_WIDTH): the view pans across it. Left out at 640. */
+  width?: number;
   /** Two figures' rows and scales (out of 256), whose line gives the floor's scale; null on a click scene. */
   scale: { near: { y: number; scale: number }; far: { y: number; scale: number } } | null;
+  /** The scene's pitched camera; without one the camera is level. Never on a click scene. */
+  camera?: SceneCamera;
   /** In the engine's order (its path finder goes through them in it); open is walked on. */
   floor: { region: string; points: Px[]; open: boolean }[];
   entries: Record<string, Px>;
   hotspots: DraftHotspot[];
+  /** How the scene's front map was made from its imported depth map (the room's editor notes); left out without one. */
+  depth?: DepthNotes;
   /** A floor or mask polygon being drawn, not yet closed: the editor's alone, never written. */
   drawing?: Px[];
 }
@@ -68,14 +77,20 @@ const ROOM_KINDS: Record<DraftHotspot['kind'], Hotspot['kind']> = { look: 'objec
 /** The draft's screen and room; throws SceneError for geometry the engine can't use. */
 export function buildScene(d: SceneDraft): { screen: ScreenDef; room: RoomFile } {
   const click = d.kind === 'click';
+  const width = d.width ?? 640;
+  checkWidth(width);
+  if (click && width > 640) throw new SceneError('a click scene is 640 wide');
+  const wide = width > 640;
   // (the screen schema's polygons are whole pixels, as the original's path finder walks them)
   const floor = click ? [] : d.floor.map(f => ({ ...f, points: f.points.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) })) }));
   checkFloor(floor);
   const scaleAt = scaleLine(click ? null : d.scale);
-  const projection = fit(floor, scaleAt, click);
+  const fitted = fit(floor, scaleAt, click, d.camera);
+  // (a wide scene's camera looks down its middle column: every pixel below is placed by it)
+  const projection = wide ? new Projection({ ...fitted.params, centerX: width / 2 }) : fitted;
   const pixelFloor: PixelPolygon[] = floor.map(f => ({
     region: f.region,
-    points: f.points.map(p => ({ ...p, scale: Math.max(0, Math.min(256, Math.round(scaleAt(p.y)))) })),
+    points: f.points.map(p => ({ ...p, scale: Math.max(0, Math.min(MAX_SCALE, Math.round(scaleAt(p.y)))) })),
   }));
 
   const objects = new Set<string>();
@@ -125,8 +140,10 @@ export function buildScene(d: SceneDraft): { screen: ScreenDef; room: RoomFile }
   };
   const items = d.hotspots.filter(h => h.kind === 'item').map(h => h.object);
   if (items.length > 0) editor.items = items;
+  if (d.depth) editor.depth = structuredClone(d.depth);
   const screen: ScreenDef = {
     id: d.id,
+    ...(wide ? { width } : {}),
     markers,
     pixelMetric: { ...projection.fit(), floor: pixelFloor },
     ...(floor.length > 0 ? { regions: Object.fromEntries(floor.map(f => [f.region, f.open])) } : {}),
@@ -164,7 +181,10 @@ export function readScene(screen: ScreenDef, room: RoomFile): SceneDraft {
     id: screen.id,
     world: screen.world ?? room.world,
     kind: click ? 'click' : 'walkable',
+    ...(!click && screen.width !== undefined && screen.width > 640 ? { width: screen.width } : {}),
     scale: click ? null : notes ? notes.scale : scaleFromFloor(pixelFloor),
+    ...(!click && screen.pixelMetric?.camera ? { camera: { ...screen.pixelMetric.camera } } : {}),
+    ...(notes?.depth ? { depth: structuredClone(notes.depth) } : {}),
     floor: pixelFloor.map(f => ({
       region: f.region,
       points: f.points.map(p => ({ x: p.x, y: p.y })),
@@ -199,9 +219,9 @@ export function entryPoints(screen: { id: string; markers: Record<string, unknow
 }
 
 /** The projection buildScene fits the scene's floor with. */
-function fit(floor: SceneDraft['floor'], scaleAt: (y: number) => number, click: boolean): ReturnType<typeof fitProjection> {
+function fit(floor: SceneDraft['floor'], scaleAt: (y: number) => number, click: boolean, camera: SceneCamera | undefined): ReturnType<typeof fitProjection> {
   const polygons: ScalePolygon[] = floor.map(f => ({ type: f.open ? 1 : 0, points: f.points, distances: f.points.map(p => scaleAt(p.y)) }));
-  return fitProjection(polygons, click ? { kind: 'flat' } : {});
+  return fitProjection(polygons, click ? { kind: 'flat' } : camera ? { camera } : {});
 }
 
 /** A scene's name as the editor shows it: 'ready room' for 'ship.ready-room'. */
@@ -214,11 +234,17 @@ export const sceneName = (id: string): string => id.slice(id.indexOf('.') + 1).r
 export function pixelsPerMetreAt(d: SceneDraft, row: number): number | null {
   if (d.kind === 'click' || !d.scale) return null;
   const floor = d.floor.map(f => ({ ...f, points: f.points.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) })) }));
-  return 1 / fit(floor, scaleLine(d.scale), false).unitsPerPixel(row);
+  return 1 / fit(floor, scaleLine(d.scale), false, d.camera).unitsPerPixel(row);
 }
 
-/** Scale at a row: the line through the two figures, or full scale everywhere without them. */
-function scaleLine(scale: SceneDraft['scale']): (y: number) => number {
+/** The scale figures' line at row y, unclamped; null on a click scene or without figures (or with both on one row). */
+export function figureScaleAt(d: SceneDraft, y: number): number | null {
+  if (d.kind === 'click' || !d.scale || d.scale.near.y === d.scale.far.y) return null;
+  return scaleLine(d.scale)(y);
+}
+
+/** Scale at a row: the line through the two figures, or full scale everywhere without them. Throws if they share a row. */
+export function scaleLine(scale: SceneDraft['scale']): (y: number) => number {
   if (!scale) return () => 256;
   const { near, far } = scale;
   if (near.y === far.y) throw new SceneError(`the near and far scale figures are both on row ${near.y}`);
@@ -235,36 +261,23 @@ function scaleFromFloor(floor: PixelPolygon[]): SceneDraft['scale'] {
   return { near: { y: near.y, scale: near.scale }, far: { y: far.y, scale: far.scale } };
 }
 
+/** Throws unless the width is one a scene can be: a whole number of pixels from the view's 640 to MAX_SCENE_WIDTH. */
+export function checkWidth(width: number): void {
+  if (!Number.isInteger(width) || width < 640 || width > MAX_SCENE_WIDTH) {
+    throw new SceneError(`a scene's width is a whole number of pixels from 640 to ${MAX_SCENE_WIDTH}: not ${width}`);
+  }
+}
+
 function checkFloor(floor: SceneDraft['floor']): void {
   const names = new Set<string>();
   for (const { region, points } of floor) {
     if (names.has(region)) throw new SceneError(`two floor polygons are named ${region}`);
     names.add(region);
     if (points.length < 3) throw new SceneError(`floor polygon ${region} has ${points.length} points; it needs at least three`);
-    const n = points.length;
-    for (let i = 0; i < n; i++) {
-      // (every pair of edges that don't share a corner)
-      for (let j = i + 2; j < n; j++) {
-        if (i === 0 && j === n - 1) continue;
-        if (segmentsMeet(points[i], points[(i + 1) % n], points[j], points[(j + 1) % n])) {
-          throw new SceneError(`floor polygon ${region} crosses itself (edges ${i} and ${j})`);
-        }
-      }
-    }
+    const crossing = selfCrossing(points);
+    if (crossing) throw new SceneError(`floor polygon ${region} crosses itself (edges ${crossing[0]} and ${crossing[1]})`);
     const { triangles, left } = triangulate(points);
     if (left > 0 || triangles.length === 0) throw new SceneError(`floor polygon ${region} can't be triangulated (it has no area)`);
   }
 }
 
-const cross = (a: Px, b: Px, c: Px) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-const within = (a: Px, b: Px, p: Px) => Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y);
-
-/** Whether segments a-b and c-d cross or touch. */
-function segmentsMeet(a: Px, b: Px, c: Px, d: Px): boolean {
-  const d1 = cross(c, d, a);
-  const d2 = cross(c, d, b);
-  const d3 = cross(a, b, c);
-  const d4 = cross(a, b, d);
-  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
-  return (d1 === 0 && within(c, d, a)) || (d2 === 0 && within(c, d, b)) || (d3 === 0 && within(a, b, c)) || (d4 === 0 && within(a, b, d));
-}

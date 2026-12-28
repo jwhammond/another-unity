@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AnimFx, Vec2 } from '../content/types';
+import { DEFAULT_WALK_SPEED } from '../content/walking';
 import { TICKS_PER_SECOND, type Clock } from './clock';
 import { distance } from './geometry';
 import type { StopSignal } from './stop';
@@ -26,9 +27,10 @@ export interface Presenter {
    * Walks from `from` to `to`, resolving with where the actor ended up: `to`, or wherever `stop` caught them.
    * The browser's navmesh walker ends at `to` too: the sim's `to` is already where the walk ends (World.walkThenAct
    * has applied the stop distance, and on a screen with a pixel metric, the original's path finder has said where the
-   * walk ends), so the browser animates its own route but ends where the sim says.
+   * walk ends), so the browser animates its own route but ends where the sim says. `speed` is m/s (a cutscene's walk);
+   * without it, the game's walking speed.
    */
-  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2>;
+  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal, speed?: number): Promise<Vec2>;
   /** `warpMovie` is an index of the game's warp movies (the presenter knows their files). */
   play(media: { movie?: string; sound?: string; warpMovie?: number }): Promise<void>;
   choose(question: string, options: [string, string]): Promise<0 | 1>;
@@ -53,7 +55,7 @@ export class HeadlessPresenter implements Presenter {
 
   constructor(
     private readonly clock: Clock,
-    private readonly walkSpeed = 2,
+    private readonly walkSpeed = DEFAULT_WALK_SPEED,
     private readonly sayTicks = 60,
   ) {}
 
@@ -71,9 +73,9 @@ export class HeadlessPresenter implements Presenter {
     await this.clock.wait(this.sayTicks);
   }
 
-  async walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2> {
+  async walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal, speed?: number): Promise<Vec2> {
     this.log.push(`walk ${actor} -> ${to.x},${to.z}`);
-    const ticks = (distance(from, to) / this.walkSpeed) * TICKS_PER_SECOND;
+    const ticks = (distance(from, to) / (speed ?? this.walkSpeed)) * TICKS_PER_SECOND;
     const start = this.clock.now;
     await this.clock.wait(ticks, stop);
     if (!stop.stopped) return { ...to };
@@ -127,4 +129,29 @@ export class HeadlessPresenter implements Presenter {
       : `beam ${visual.out ? 'out' : 'in'} ${visual.objects.join(',')}`);
     await this.clock.wait(1);
   }
+}
+
+/**
+ * A presenter that does everything at once: what a skipped cutscene's end states run on (World.withPresenter), so its lines
+ * aren't said and its visuals aren't shown. A walk gets there (unless already stopped), a choice takes the first option and a menu backs out.
+ */
+export class InstantPresenter implements Presenter {
+  async say(): Promise<void> {}
+  async walk(_actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2> {
+    // (one already stopped goes nowhere)
+    return stop.stopped ? { ...from } : { ...to };
+  }
+  async play(): Promise<void> {}
+  async choose(): Promise<0 | 1> {
+    return 0;
+  }
+  async menu(): Promise<number | null> {
+    return null;
+  }
+  async screenText(): Promise<boolean> {
+    return true;
+  }
+  async tricorder(): Promise<void> {}
+  async anim(): Promise<void> {}
+  async show(): Promise<void> {}
 }

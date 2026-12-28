@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Projection } from '@another-unity/engine';
 import { buildRoom } from '@another-unity/greybox';
-import { buildScene, entryPoints, onPolygon, readScene, SceneError, type SceneDraft } from './scene';
+import { buildScene, entryPoints, figureScaleAt, onPolygon, readScene, scaleLine, SceneError, type SceneDraft } from './scene';
 
 const walkable = (): SceneDraft => ({
   id: 'kessa.ruins',
@@ -53,6 +53,29 @@ describe('scene geometry', () => {
     expectClose(readScene(screen, room), d);
   });
 
+  it("keeps the depth map's notes in the room's editor notes, and reads them back", () => {
+    const depth = { kind: 'metric' as const, size: [640, 480] as [number, number], far: 80, p90: 1.5, basis: '{"scale":[440]}' };
+    const { screen, room } = buildScene({ ...walkable(), depth });
+    expect(room.editor!.depth).toEqual(depth);
+    expect(readScene(screen, room).depth).toEqual(depth);
+    const without = buildScene(walkable());
+    expect(without.room.editor).not.toHaveProperty('depth');
+    expect(readScene(without.screen, without.room)).not.toHaveProperty('depth');
+  });
+
+  it('writes the camera into the pixel metric, places markers with it, and reads it back', () => {
+    const draft = walkable();
+    const camera = { focalPx: 514.7, pitch: 14 };
+    const { screen, room } = buildScene({ ...draft, camera });
+    expect(screen.pixelMetric!.camera).toEqual(camera);
+    expect(screen.markers.arrival).toEqual(new Projection(screen.pixelMetric!).toWorld(draft.entries.arrival!.x, draft.entries.arrival!.y));
+    expect(screen.markers.arrival!.z).not.toBe(buildScene(draft).screen.markers.arrival!.z);
+    expect(room.camera.yfov).toBeCloseTo(2 * Math.atan(240 / (514.7 / Math.cos((14 * Math.PI) / 180))), 4);
+    expect(readScene(screen, room).camera).toEqual(camera);
+    expect(buildScene(draft).screen.pixelMetric).not.toHaveProperty('camera');
+    expect(buildScene({ ...click(), camera }).screen.pixelMetric).not.toHaveProperty('camera');
+  });
+
   it('reads an item hotspot back as kind item', () => {
     const d = walkable();
     d.hotspots.push({ object: 'rod', kind: 'item', rect: [200, 380, 216, 400], walkTo: { x: 208, y: 412 } });
@@ -76,6 +99,24 @@ describe('scene geometry', () => {
     const courtyard = screen.pixelMetric!.floor[0];
     expect(courtyard.region).toBe('courtyard');
     expect(courtyard.points.map(p => p.scale)).toEqual([239, 239, 148, 148]);
+  });
+
+  it('writes corner scales above full size, up to 512', () => {
+    const d: SceneDraft = {
+      ...walkable(),
+      scale: { near: { y: 460, scale: 480 }, far: { y: 300, scale: 160 } },
+      floor: [{ region: 'courtyard', open: true, points: [{ x: 100, y: 520 }, { x: 540, y: 470 }, { x: 460, y: 310 }, { x: 180, y: 310 }] }],
+    };
+    expect(buildScene(d).screen.pixelMetric!.floor[0].points.map(p => p.scale)).toEqual([512, 500, 180, 180]);
+  });
+
+  it('gives the scale figures\' line at a row, unclamped', () => {
+    const d: SceneDraft = { ...walkable(), scale: { near: { y: 460, scale: 480 }, far: { y: 300, scale: 160 } } };
+    expect(figureScaleAt(d, 520)).toBe(600);
+    expect(figureScaleAt(d, 300)).toBe(160);
+    expect(figureScaleAt({ ...d, scale: null }, 400)).toBeNull();
+    expect(figureScaleAt(click(), 400)).toBeNull();
+    expect(figureScaleAt({ ...d, scale: { near: { y: 300, scale: 480 }, far: { y: 300, scale: 160 } } }, 400)).toBeNull();
   });
 
   it('writes the floor as regions in metres, and the hotspots and entries on it', () => {
@@ -143,6 +184,51 @@ describe('scene geometry', () => {
     expect(() => buildScene(d)).toThrow(/sliver/);
   });
 
+  /** walkable() 1024 wide, its courtyard reaching x 1020. */
+  const wide = (): SceneDraft => ({
+    ...walkable(),
+    width: 1024,
+    floor: [
+      { region: 'courtyard', points: [{ x: 100, y: 420 }, { x: 1020, y: 420 }, { x: 940, y: 310 }, { x: 180, y: 310 }], open: true },
+      { region: 'rubble', points: [{ x: 300, y: 350 }, { x: 360, y: 350 }, { x: 330, y: 380 }], open: false },
+    ],
+  });
+
+  it('writes and reads a wide scene, centred on its middle column', () => {
+    const { screen } = buildScene(wide());
+    expect(screen.width).toBe(1024);
+    expect(screen.pixelMetric!.centerX).toBe(512);
+    expect(readScene(screen, buildScene(wide()).room).width).toBe(1024);
+    expect(buildScene(walkable()).screen.width).toBeUndefined();
+    expect(buildScene(walkable()).screen.pixelMetric!.centerX).toBeUndefined();
+  });
+
+  it("places a wide scene's markers about its middle column, and reads its draft back", () => {
+    const d = wide();
+    d.entries.middle = { x: 512, y: 400 };
+    d.entries.east = { x: 1000, y: 415 };
+    const { screen, room } = buildScene(d);
+    expect(screen.markers.middle.x).toBe(0);
+    expect(room.projection.centerX).toBe(512);
+    expect(new Projection(screen.pixelMetric!).toPixel(screen.markers.east).x).toBeCloseTo(1000, 1);
+    expectClose(readScene(screen, room), d);
+    // (read from the metres alone, without the editor's notes)
+    const { editor: _, ...bare } = room;
+    expect(readScene(screen, bare).entries.east.x).toBeCloseTo(1000, 1);
+  });
+
+  it('builds a scene 640 wide exactly as one without a width', () => {
+    expect(buildScene({ ...walkable(), width: 640 })).toEqual(buildScene(walkable()));
+    expect(buildScene({ ...click(), width: 640 })).toEqual(buildScene(click()));
+  });
+
+  it('refuses a width the engine cannot take', () => {
+    expect(() => buildScene({ ...click(), width: 1024 })).toThrow(new SceneError('a click scene is 640 wide'));
+    for (const width of [639, 2049, 700.5]) {
+      expect(() => buildScene({ ...wide(), width })).toThrow(`a scene's width is a whole number of pixels from 640 to 2048: not ${width}`);
+    }
+  });
+
   it('an entry point off every floor polygon is still written', () => {
     const d = walkable();
     d.entries.lost = { x: 10, y: 470 };
@@ -164,6 +250,17 @@ describe('entryPoints', () => {
     };
     // ('gate.1' is a slot of no entry: an entry of its own)
     expect(entryPoints(screen, objects)).toEqual(['arrival', 'from_gate', 'gate.1']);
+  });
+});
+
+describe('scaleLine', () => {
+  it('is the line through the two figures (the Route preview sizes its figure by it), full scale without them', () => {
+    const line = scaleLine({ near: { y: 440, scale: 256 }, far: { y: 300, scale: 140 } });
+    expect(line(440)).toBe(256);
+    expect(line(300)).toBe(140);
+    expect(line(370)).toBe(198);
+    expect(scaleLine(null)(123)).toBe(256);
+    expect(() => scaleLine({ near: { y: 300, scale: 256 }, far: { y: 300, scale: 140 } })).toThrow(SceneError);
   });
 });
 

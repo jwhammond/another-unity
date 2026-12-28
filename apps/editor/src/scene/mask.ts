@@ -2,8 +2,9 @@
 /**
  * A mask (spec §6.2's Mask tool): a part of the scene's picture that characters walk behind. The engine draws it as an
  * occlusion layer, presentation.yaml's art.rooms.<screen>.masks entry: its image cut from the plate, where it lies
- * ([x, y, w, h] in the engine's 640×480 pixels) and the row it is sorted by (a character standing below it is drawn in
- * front). Its object only puts it on the scene: it has no hotspot in the room, so a click never picks it.
+ * ([x, y, w, h] in the scene's pixels: 480 rows, as many columns as the scene is wide) and the row it is sorted by (a
+ * character standing below it is drawn in front). Its object only puts it on the scene: it has no hotspot in the room,
+ * so a click never picks it.
  */
 import { isMap, isSeq, type YAMLMap } from 'yaml';
 import type { ObjectDef } from '@another-unity/engine';
@@ -15,6 +16,21 @@ import { nameOf, objectPath } from './sceneEdit';
 /** A mask's name: a letter, then a-z, 0-9 and '_' (it ends its object's id and its image's file name). */
 export const MASK_NAME = /^[a-z][a-z0-9_]*$/;
 
+/** A mask's animation: a strip of cells side by side, drawn at `rect` while its object plays it. */
+export interface MaskStrip {
+  image: string;
+  frames: number;
+  /** Cells to a row of the image, read row by row from the top left; without it, the cells are one row. */
+  columns?: number;
+  /** One cell's size in the strip's pixels. */
+  cell: [number, number];
+  /** Where it is drawn, [x, y, w, h] in the scene's pixels (480 tall, as wide as the scene). */
+  rect: [number, number, number, number];
+  /** Milliseconds each frame shows. */
+  delays: number[];
+  loop: boolean;
+}
+
 /** One of presentation.yaml's art.rooms.<screen>.masks. */
 export interface MaskValue {
   object: string;
@@ -23,6 +39,10 @@ export interface MaskValue {
   depth: number;
   /** A picture of its own drawn over the plate (a placed item's), not a cut of it. */
   card?: true;
+  /** The animation its object starts on (its still `image` drawn until one with a strip plays). */
+  anim?: number;
+  /** Its animations' strips, by number. */
+  strips?: Record<string, MaskStrip>;
 }
 
 /** `<screen>.mask_<name>`. */
@@ -42,9 +62,9 @@ function bounds(polygon: Px[]): [number, number, number, number] {
 }
 
 /**
- * The mask `name` of the scene `screen` over the polygon (in 640×480 pixels): its object, its image's path, its rect and
- * sorting row, and the entry to put in presentation.yaml (with addMask). `plateSize` is the picture it is cut from
- * (cutMask's); the entry is in the engine's pixels whatever the plate's size.
+ * The mask `name` of the scene `screen` over the polygon (in the scene's pixels, its width by 480): its object, its image's
+ * path, its rect and sorting row, and the entry to put in presentation.yaml (with addMask). `plateSize` is the picture it is
+ * cut from (cutMask's); the entry is in the engine's pixels whatever the plate's size.
  */
 export function maskEntry(screen: string, name: string, polygon: Px[], plateSize: { width: number; height: number }):
   { object: ObjectDef; media: string; rect: [number, number, number, number]; depth: number; presentationEdit: YamlEdit } {
@@ -60,15 +80,23 @@ export function maskEntry(screen: string, name: string, polygon: Px[], plateSize
 
 /**
  * presentation.yaml (its text, or undefined without one) with maskEntry's entry added to the screen's masks, in place of
- * one for the same object; the maps on the way to it in block style (a new game's is `{}`), the rect on one line.
+ * one for the same object; the maps on the way to it in block style (a new game's is `{}`), the rect on one line, as are
+ * each strip's cell, rect and delays.
  */
 export function addMask(text: string | undefined, edit: YamlEdit): string {
   if ('delete' in edit) throw new Error('addMask adds a mask');
   const value = edit.value as MaskValue;
   const doc = readYaml(text ?? '');
   const entry = doc.createNode(value) as YAMLMap;
-  const rect = entry.get('rect', true);
-  if (isSeq(rect)) rect.flow = true;
+  const oneLine = (map: unknown, keys: string[]) => {
+    for (const key of keys) {
+      const seq = isMap(map) ? map.get(key, true) : undefined;
+      if (isSeq(seq)) seq.flow = true;
+    }
+  };
+  oneLine(entry, ['rect']);
+  const strips = entry.get('strips', true);
+  if (isMap(strips)) for (const { value: strip } of strips.items) oneLine(strip, ['cell', 'rect', 'delays']);
   const masks = doc.getIn(edit.path, true);
   if (isSeq(masks)) {
     const at = masks.items.findIndex(m => isMap(m) && m.get('object') === value.object);
@@ -87,12 +115,12 @@ export function addMask(text: string | undefined, edit: YamlEdit): string {
 }
 
 /**
- * The plate's pixels inside the polygon (640×480 pixels, scaled to the plate's size), as a PNG of the polygon's bounds,
- * clear outside it.
+ * The plate's pixels inside the polygon (in the scene's pixels, `width`×480, scaled to the plate's size), as a PNG of the
+ * polygon's bounds, clear outside it: `plateSize.width / width` of the plate's pixels across each scene pixel.
  */
-export async function cutMask(plate: ImageBitmap, polygon: Px[], plateSize: { width: number; height: number }): Promise<Blob> {
+export async function cutMask(plate: ImageBitmap, polygon: Px[], plateSize: { width: number; height: number }, width = WIDTH): Promise<Blob> {
   const [x, y, w, h] = bounds(polygon);
-  const sx = plateSize.width / WIDTH;
+  const sx = plateSize.width / width;
   const sy = plateSize.height / HEIGHT;
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * sx)), Math.max(1, Math.round(h * sy)));
   const g = canvas.getContext('2d');

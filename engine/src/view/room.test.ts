@@ -3,7 +3,7 @@
 import { Object3D, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { greyboxGlb, type GreyboxRoom } from '../testing/greybox';
-import { DEFAULT_YFOV, fallbackRoom, fitFlat, parseRoom, readRoom, SCREEN_H } from './room';
+import { DEFAULT_YFOV, fallbackRoom, fitFlat, frameCamera, ndcToSceneX, panOf, parseRoom, readRoom, sceneToNdcX, SCREEN_H, SCREEN_W } from './room';
 
 const square = (x: number, z: number, size: number) =>
   [{ x, z }, { x: x + size, z }, { x: x + size, z: z + size }, { x, z: z + size }];
@@ -21,6 +21,48 @@ function row(camera: PerspectiveCamera, p: Vector3): number {
   camera.updateMatrixWorld();
   return ((1 - p.clone().project(camera).y) / 2) * SCREEN_H;
 }
+
+/** frameCamera's matrix for the default camera with the horizon on row 100, as it was before the view could pan. */
+const TODAY_MATRIX_AT_100 = [1.7300949807430877, 0, 0, 0, 0, 2.30679330765745, 0, 0, 0, -0.5833333333333333, -1.0002000200020003, -1, 0, 0, -0.20002000200020004, 0];
+
+describe('frameCamera', () => {
+  const camera = () => {
+    const c = new PerspectiveCamera((DEFAULT_YFOV * 180) / Math.PI, 640 / 480, 0.1, 1000);
+    c.position.set(1, 3, 8);
+    c.updateMatrixWorld(true);
+    return c;
+  };
+  /** The column of the 640-pixel view a world point lands on. */
+  const column = (c: PerspectiveCamera, p: Vector3) => ((p.clone().project(c).x + 1) / 2) * SCREEN_W;
+
+  it('frames a 640 scene exactly as before', () => {
+    const c = camera();
+    frameCamera(c, 100);
+    expect(c.projectionMatrix.elements).toEqual(TODAY_MATRIX_AT_100);
+    expect(panOf(c)).toBe(0);
+  });
+
+  it("pans a wide scene's view window without moving the camera", () => {
+    const c = camera();
+    frameCamera(c, 100, { width: 1024, x: 0 });
+    const onAxis = new Vector3(0, 0, -5).applyMatrix4(c.matrixWorld);
+    expect(column(c, onAxis)).toBeCloseTo(512, 6); // the middle column of 1024
+    frameCamera(c, 100, { width: 1024, x: 200 });
+    expect(column(c, onAxis)).toBeCloseTo(312, 6);
+    expect(c.position.toArray()).toEqual([1, 3, 8]);
+    expect(panOf(c)).toBe(200);
+    expect(ndcToSceneX(c, sceneToNdcX(c, 777))).toBeCloseTo(777, 9);
+    expect(sceneToNdcX(c, 200)).toBeCloseTo(-1, 9); // the view's left edge
+  });
+
+  it('has no pan on a camera whose view is off, or on a top-down one', () => {
+    const c = camera();
+    frameCamera(c, 100, { width: 1024, x: 200 });
+    c.clearViewOffset();
+    expect(panOf(c)).toBe(0);
+    expect(panOf(new OrthographicCamera())).toBe(0);
+  });
+});
 
 describe('readRoom', () => {
   it('finds markers, regions, hotspots and the camera by their extras, dots and all', async () => {

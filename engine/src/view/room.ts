@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
   BufferGeometry,
+  type Camera,
   DoubleSide,
   Float32BufferAttribute,
   Mesh,
@@ -58,14 +59,36 @@ const FALLBACK_MARGIN = 1.5;
 
 const round = (v: number) => Math.round(v * 1e4) / 1e4 + 0;
 
+/** The part of a scene the view shows: the scene's width in the original's pixels, and the scene column at the view's left edge. */
+export interface Pan {
+  width: number;
+  x: number;
+}
+
 /**
  * The original's view is off-axis: a level camera whose horizon is on row horizonY, not the middle row
- * (Plan 4's camera:main). Shifting the view window does that without tilting the camera.
+ * (Plan 4's camera:main). Shifting the view window does that without tilting the camera. A wide scene's view is
+ * a 640-column window on it, moved the same way: `pan.x` columns from the scene's left edge.
  */
-export function frameCamera(camera: PerspectiveCamera, horizonY: number): void {
-  camera.aspect = SCREEN_W / SCREEN_H;
-  camera.setViewOffset(SCREEN_W, SCREEN_H, 0, SCREEN_H / 2 - horizonY, SCREEN_W, SCREEN_H);
+export function frameCamera(camera: PerspectiveCamera, horizonY: number, pan: Pan = { width: SCREEN_W, x: 0 }): void {
+  camera.aspect = pan.width / SCREEN_H;
+  camera.setViewOffset(pan.width, SCREEN_H, pan.x, SCREEN_H / 2 - horizonY, SCREEN_W, SCREEN_H);
   camera.updateProjectionMatrix();
+}
+
+/** The scene column at the left edge of a camera's view (0 for a top-down camera: a flat screen never pans). */
+export function panOf(camera: Camera): number {
+  return camera instanceof PerspectiveCamera && camera.view?.enabled ? camera.view.offsetX : 0;
+}
+
+/** The view's normalised x (-1 to 1) of scene column `x`. */
+export function sceneToNdcX(camera: Camera, x: number): number {
+  return ((x - panOf(camera)) / SCREEN_W) * 2 - 1;
+}
+
+/** The scene column at the view's normalised x. */
+export function ndcToSceneX(camera: Camera, ndcX: number): number {
+  return ((ndcX + 1) / 2) * SCREEN_W + panOf(camera);
 }
 
 function trianglesOf(mesh: Mesh): Triangle[] {
@@ -187,6 +210,8 @@ export function fallbackRoom(screen: ScreenDef): RoomView {
   root.add(floor);
   const camera = new PerspectiveCamera((DEFAULT_YFOV * 180) / Math.PI, SCREEN_W / SCREEN_H, 0.1, 1000);
   camera.position.set((x0 + x1) / 2, 3, z1 + 8);
+  // (kept, as readRoom's camera keeps it, for the stage to frame the view again)
+  camera.userData.horizonY = 100;
   frameCamera(camera, 100);
   root.add(camera);
   root.updateMatrixWorld(true);

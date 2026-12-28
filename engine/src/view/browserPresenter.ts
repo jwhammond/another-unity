@@ -2,6 +2,7 @@
 import type { Bus, Playing } from '../audio/mixer';
 import type { AnimFx, ReadingPage, Vec2 } from '../content/types';
 import type { MenuAt, Presenter, Visual } from '../sim/presenter';
+import { readingTime } from '../sim/talkLog';
 import type { StopSignal } from '../sim/stop';
 import type { World } from '../sim/world';
 import type { Dialog, UiStore } from '../ui/store';
@@ -15,7 +16,8 @@ import type { VoiceTable } from './voices';
 
 /** The stage's part in presenting (Stage implements it). */
 export interface StagePort {
-  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2>;
+  /** `speed`: m/s, else the game's walking speed. */
+  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal, speed?: number): Promise<Vec2>;
   anim(object: string, anim: AnimFx): Promise<void>;
   show(visual: Visual): Promise<void>;
   /** A line starts (on) or ends (off) in `who`'s voice: the crew member's talk animation (R8). */
@@ -56,20 +58,40 @@ const MIN_SPEED = 0.01;
 /** How long a missing movie's title card stays up. */
 export const MOVIE_PLACEHOLDER_SECONDS = 2;
 
-/** How long a line without a voice stays up, in seconds. */
-export function readingTime(text: string): number {
-  return Math.min(8, Math.max(1.5, 0.8 + 0.05 * text.length));
-}
-
 /** The real presenter: each call resolves when the player has seen, heard or answered it (spec §7.1). */
 export class BrowserPresenter implements Presenter {
   private disposed = false;
+  /** The sounds `play` started while a cutscene played that are still playing: its end, or a skip, stops them. */
+  private readonly cutsceneSounds = new Set<Playing>();
+  /** Counts stopCutsceneSounds: a cutscene's sound still loading when they were stopped is stopped as it starts. */
+  private cutsceneStops = 0;
 
   constructor(private readonly world: World, private readonly parts: PresenterParts) {}
 
   /** A click: the line being said ends now. */
   skipLine(): void {
     if (!this.disposed) this.parts.clock.finish(SAY);
+  }
+
+  /** A cutscene ended or was skipped: the sounds its cues started stop, those still loading as they start. */
+  stopCutsceneSounds(): void {
+    this.cutsceneStops++;
+    for (const playing of [...this.cutsceneSounds]) playing.stop();
+    this.cutsceneSounds.clear();
+  }
+
+  /** Keeps a cutscene's sound, to stop at its end; forgets it when it ends by itself. */
+  private keepCutsceneSound(started: Promise<Playing | null>): void {
+    const stops = this.cutsceneStops;
+    void started.then(playing => {
+      if (!playing) return;
+      if (stops !== this.cutsceneStops) {
+        playing.stop();
+        return;
+      }
+      this.cutsceneSounds.add(playing);
+      void playing.ended.then(() => this.cutsceneSounds.delete(playing));
+    }, () => {});
   }
 
   /**
@@ -123,9 +145,9 @@ export class BrowserPresenter implements Presenter {
     if (this.disposed) return never();
   }
 
-  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal): Promise<Vec2> {
+  walk(actor: string, from: Vec2, to: Vec2, stop: StopSignal, speed?: number): Promise<Vec2> {
     if (this.disposed) return never();
-    return this.live(this.parts.stage.walk(actor, from, to, stop));
+    return this.live(this.parts.stage.walk(actor, from, to, stop, speed));
   }
 
   async play(media: { movie?: string; sound?: string; warpMovie?: number }): Promise<void> {
@@ -151,7 +173,10 @@ export class BrowserPresenter implements Presenter {
     }
     if (media.sound !== undefined) {
       const found = assets.sound(media.sound);
-      if (found && sound) void sound.play(found.url, found.bus);
+      if (found && sound) {
+        const started = sound.play(found.url, found.bus);
+        if (this.world.cutscene !== null) this.keepCutsceneSound(started);
+      }
       await this.live(clock.after(0));
     }
   }
