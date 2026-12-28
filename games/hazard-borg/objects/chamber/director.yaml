@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Not drawn and not clickable: the screen's startup runs its use rules (the team beams in and sounds off).
+id: director
+name: Chamber
+screen: away.chamber
+on:
+  use:
+    - do:
+        - react: { who: { object: teague }, do: { beamIn: arrival } }
+        - react: { who: { object: kesh }, do: { beamIn: arrival.1 } }
+        - react: { who: { object: voss }, do: { beamIn: arrival.2 } }
+        - react: { who: { object: okafor }, do: { beamIn: arrival.3 } }
+        - wait: { seconds: 1 }
+        - say: { who: teague, text: "Hazard Team, sound off.", voice: hb_teague_01 }
+        - say: { who: voss, text: "Voss. Weapons hot.", voice: hb_voss_01 }
+        - say: { who: okafor, text: "Okafor. Medkit's ready.", voice: hb_okafor_01 }
+        - say: { who: kesh, text: "Kesh. Sir, the drones in these alcoves are regenerating. They haven't noticed us.", voice: hb_kesh_01 }
+        - say: { who: teague, text: "Let's keep it that way. Kesh, find me that relay node.", voice: hb_teague_02 }
+        - say: { who: kesh, text: "Dead ahead, Commander. Everything in this section routes through it.", voice: hb_kesh_02 }

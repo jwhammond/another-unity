@@ -2,7 +2,8 @@
 // @vitest-environment happy-dom
 import { Raycaster, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ACTOR_HEIGHT, ActorView, CardPlayer, animFor, clockDirection } from './actors';
+import { ACTOR_HEIGHT, ActorView, CREW_END, CREW_FALL, CREW_GET_UP, CREW_POSE, CREW_RUN, CREW_SLUMP, CREW_THROWN, CardPlayer, animFor, clockDirection } from './actors';
+import { animFxSchema } from '../content/schema';
 import type { CardAnim } from './art';
 
 const card = (frames = 1) => ({
@@ -79,6 +80,23 @@ describe('CardPlayer', () => {
     const player = new CardPlayer({ anims }, () => now);
     return { player, at: (t: number) => { now = t; } };
   };
+
+  it('runs where the card has a run, and walks where it hasn\'t', () => {
+    const { player } = make({ [CREW_RUN + 3]: anim(8) });
+    player.set({ kind: 'run', dir: 3 });
+    expect(player.frame()!.anim).toBe(CREW_RUN + 3);
+    player.set({ kind: 'run', dir: 9 });
+    expect(player.frame()!.anim).toBe(9);
+  });
+
+  it('ends a line spoken to a side with the card\'s own end where it has one, else the original\'s', () => {
+    const { player } = make({ 0x21: anim(2), [CREW_END.right]: anim(2, { loop: false, next: 27 }) });
+    player.set({ kind: 'end', side: 'right' });
+    expect(player.frame()!.anim).toBe(CREW_END.right);
+    player.set({ kind: 'end', side: 'left' });
+    // (no end-left of its own: the original's index, 0x1b, which is the front stand on this card)
+    expect(player.frame()!.anim).toBe(27);
+  });
 
   it("walks through the walk anim's frames on its delays, and stops on the matching stand", () => {
     const { player, at } = make();
@@ -206,6 +224,163 @@ describe('ActorView with an animated card', () => {
     // (a different pixel size rescales it)
     a.setPixelMetres(0.02);
     expect(a.card!.scale.y).toBeCloseTo(3.4);
+  });
+
+  it('put down, a card with the falls plays the one from its stand and goes on lying, upright; up again it stands', () => {
+    let now = 0;
+    const a = new ActorView('picard', 0xffffff, null);
+    const strip = new Texture({ width: 400, height: 400 } as unknown as HTMLImageElement);
+    const anims: Record<number, CardAnim> = {
+      27: anim(1, { cell: [200, 400] }),
+      26: anim(1, { cell: [200, 400] }),
+      // (from the stand facing right of the camera, clock 4: onto its back)
+      [CREW_FALL + 2]: { ...anim(2, { cell: [200, 400] }), loop: false, delays: [100, 100], next: 0x106 },
+      0x106: anim(1, { cell: [200, 400] }),
+    };
+    const player = new CardPlayer({ anims }, () => now);
+    a.lastDir = 4;
+    player.set({ kind: 'stand', dir: 4 });
+    a.setCard({ ...card(1), player, strip: () => strip });
+    a.setDown(true);
+    expect(player.frame()!.anim).toBe(CREW_FALL + 2);
+    // (it falls in its own frames: no turning on its side)
+    expect(a.card!.material.rotation).toBe(0);
+    now = 250;
+    expect(player.frame()!.anim).toBe(0x106);
+    // (still down on the next sync: it goes on lying)
+    a.setDown(true);
+    expect(player.frame()!.anim).toBe(0x106);
+    a.setDown(false);
+    expect(player.frame()!.anim).toBe(26);
+  });
+
+  it('goes down as the hit says: a stun slumps, a blast throws it back, anything else (or a card without those) falls', () => {
+    const strip = new Texture({ width: 400, height: 400 } as unknown as HTMLImageElement);
+    const c = { cell: [200, 400] as [number, number] };
+    const down = (cause: 'stun' | 'blast' | 'blow' | undefined, withCauses = true) => {
+      const anims: Record<number, CardAnim> = { 27: anim(1, c), [CREW_FALL + 3]: { ...anim(2, c), loop: false, next: 0x106 }, 0x106: anim(1, c) };
+      if (withCauses) {
+        anims[CREW_SLUMP + 3] = { ...anim(2, c), loop: false, next: 0x106 };
+        anims[CREW_THROWN + 3] = { ...anim(2, c), loop: false, next: 0x106 };
+      }
+      const a = new ActorView('picard', 0xffffff, null);
+      const player = new CardPlayer({ anims }, () => 0);
+      a.lastDir = 6;
+      player.set({ kind: 'stand', dir: 6 });
+      a.setCard({ ...card(1), player, strip: () => strip });
+      a.setDown(true, cause);
+      return player.frame()!.anim;
+    };
+    expect(down('stun')).toBe(CREW_SLUMP + 3);
+    expect(down('blast')).toBe(CREW_THROWN + 3);
+    expect(down('blow')).toBe(CREW_FALL + 3);
+    expect(down(undefined)).toBe(CREW_FALL + 3);
+    expect(down('stun', false)).toBe(CREW_FALL + 3);
+  });
+
+  it('up again, a card with the get-ups plays the one for how it lies and goes on into the stand it ends facing', () => {
+    let now = 0;
+    const strip = new Texture({ width: 400, height: 400 } as unknown as HTMLImageElement);
+    const anims: Record<number, CardAnim> = {
+      24: anim(1, { cell: [200, 400] }),
+      27: anim(1, { cell: [200, 400] }),
+      26: anim(1, { cell: [200, 400] }),
+      [CREW_FALL + 2]: { ...anim(2, { cell: [200, 400] }), loop: false, delays: [100, 100], next: 0x106 },
+      [CREW_FALL + 0]: { ...anim(2, { cell: [200, 400] }), loop: false, delays: [100, 100], next: 0x107 },
+      0x106: anim(1, { cell: [200, 400] }),
+      0x107: anim(1, { cell: [200, 400] }),
+      [CREW_GET_UP.back]: { ...anim(3, { cell: [200, 400] }), loop: false, delays: [100, 100, 100], next: 27 },
+      [CREW_GET_UP.front]: { ...anim(3, { cell: [200, 400] }), loop: false, delays: [100, 100, 100], next: 24 },
+    };
+    // (on its back: up facing the camera, into the front stand)
+    const a = new ActorView('picard', 0xffffff, null);
+    const player = new CardPlayer({ anims }, () => now);
+    a.lastDir = 4;
+    player.set({ kind: 'stand', dir: 4 });
+    a.setCard({ ...card(1), player, strip: () => strip });
+    a.setDown(true);
+    now = 250;
+    expect(player.frame()!.anim).toBe(0x106);
+    a.setDown(false);
+    expect(player.frame()!.anim).toBe(CREW_GET_UP.back);
+    expect(a.lastDir).toBe(6);
+    now = 600;
+    expect(player.frame()!.anim).toBe(27);
+    // (on its front: up facing away)
+    now = 0;
+    const b = new ActorView('riker', 0xffffff, null);
+    const pb = new CardPlayer({ anims }, () => now);
+    b.lastDir = 0;
+    pb.set({ kind: 'stand', dir: 0 });
+    b.setCard({ ...card(1), player: pb, strip: () => strip });
+    b.setDown(true);
+    b.setDown(false);
+    expect(pb.frame()!.anim).toBe(CREW_GET_UP.front);
+    expect(b.lastDir).toBe(0);
+    now = 1000;
+    expect(pb.frame()!.anim).toBe(24);
+  });
+
+  it('does what a scene asks from the stand it faces, kneels or sits until asked to stand, and talks as it is', () => {
+    let now = 0;
+    const strip = new Texture({ width: 400, height: 400 } as unknown as HTMLImageElement);
+    const c = { cell: [200, 400] as [number, number] };
+    const anims: Record<number, CardAnim> = { 26: anim(1, c), 27: anim(1, c), 0x25: anim(2, c) };
+    for (let i = 0; i < 6; i++) {
+      anims[CREW_POSE.kneel + i] = { ...anim(2, c), loop: false, delays: [100, 100], next: CREW_POSE.kneeling + i };
+      anims[CREW_POSE.kneeling + i] = anim(1, c);
+      anims[CREW_POSE.rise + i] = { ...anim(2, c), loop: false, delays: [100, 100], next: 24 + i };
+      anims[CREW_POSE.reach + i] = { ...anim(3, c), loop: false, delays: [100, 100, 100], next: 24 + i };
+    }
+    const a = new ActorView('picard', 0xffffff, null);
+    const player = new CardPlayer({ anims }, () => now);
+    a.lastDir = 4;
+    player.set({ kind: 'stand', dir: 4 });
+    a.setCard({ ...card(1), player, strip: () => strip });
+    // (facing clock 4: the stand index 2)
+    expect(a.act('reach')).toBe(CREW_POSE.reach + 2);
+    expect(player.duration(CREW_POSE.reach + 2)).toBe(300);
+    now = 150;
+    // (asked again, it starts again)
+    expect(a.act('reach')).toBe(CREW_POSE.reach + 2);
+    expect(player.frame()!.index).toBe(0);
+    now = 1000;
+    expect(player.playing()).toBe(26);
+    expect(a.posture()).toBeNull();
+    expect(a.act('stand')).toBeNull();
+    expect(a.act('sit')).toBeNull();
+    a.act('kneel');
+    now = 1500;
+    expect(player.playing()).toBe(CREW_POSE.kneeling + 2);
+    expect(a.posture()).toBe('kneeling');
+    expect(a.act('stand')).toBe(CREW_POSE.rise + 2);
+    now = 2000;
+    expect(player.playing()).toBe(26);
+    expect(a.posture()).toBeNull();
+  });
+
+  it('a scene can ask a crew member to do one of the crew actions, and nothing else', () => {
+    expect(animFxSchema.safeParse({ crew: 'kneel', wait: true }).success).toBe(true);
+    expect(animFxSchema.safeParse({ crew: 'dance' }).success).toBe(false);
+  });
+
+  it('one already down when its card comes is shown lying; a card without the falls lies on its side', () => {
+    const a = new ActorView('picard', 0xffffff, null);
+    const strip = new Texture({ width: 400, height: 400 } as unknown as HTMLImageElement);
+    const anims: Record<number, CardAnim> = {
+      27: anim(1, { cell: [200, 400] }),
+      [CREW_FALL + 3]: { ...anim(2, { cell: [200, 400] }), loop: false, next: 0x106 },
+      0x106: anim(1, { cell: [200, 400] }),
+    };
+    a.setDown(true);
+    const player = new CardPlayer({ anims }, () => 0);
+    a.setCard({ ...card(1), player, strip: () => strip });
+    expect(player.frame()!.anim).toBe(0x106);
+    expect(a.card!.material.rotation).toBe(0);
+    const b = new ActorView('kirk', 0xffffff, null);
+    b.setCard({ ...card(1), player: new CardPlayer({ anims: { 27: anim(1, { cell: [200, 400] }) } }, () => 0), strip: () => strip });
+    b.setDown(true);
+    expect(b.card!.material.rotation).toBeCloseTo(Math.PI / 2);
   });
 
   it('an animated card\'s size honours its scale', () => {

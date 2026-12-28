@@ -86,6 +86,7 @@ export function describeEvent(e: SimEvent): { kind: TraceKind; text: string } | 
     case 'objectChanged':
     case 'turned':
     case 'faced':
+    case 'hurt':
       return null;
   }
 }

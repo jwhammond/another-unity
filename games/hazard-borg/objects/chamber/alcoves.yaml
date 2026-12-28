@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id: alcoves
+name: Alcoves
+screen: away.chamber
+description: { text: "Regeneration alcoves, lit from within. Most of them stand empty.", voice: hb_look_alcoves }
+on:
+  use:
+    - when: { other: tricorder }
+      do:
+        - say: { who: kesh, text: "Power's flowing into every alcove from the node. Cut the node and they all go dark.", voice: hb_kesh_alcoves }
+          stop: true

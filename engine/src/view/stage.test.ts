@@ -17,6 +17,7 @@ import { LineSegments, Sprite } from 'three';
 import { PresentationClock } from './timeline';
 import { dissolveLevel, DISSOLVE_STEP_MS } from './beam';
 import { muzzleDirection } from './phaserFx';
+import { CREW_POSE } from './crewAnims';
 
 /** makeGame's room: door (0, 0), panel (10, 0), center (5, 5), and a closed region "bridge". */
 const roomModel: GreyboxRoom = {
@@ -1851,6 +1852,40 @@ describe('Stage', () => {
         const corners = [{ x: 0, y: 0, scale: 100 }, { x: 639, y: 0, scale: 100 }, { x: 639, y: 479, scale: 160 }, { x: 0, y: 479, scale: 160 }];
         const metric: PixelMetric = { kind: 'flat', slope: 0, horizonY: 0, meanScale: 200, topY: 0, metersPerPixel: 0.0125, floor: [{ region: 'deck', points: corners }] };
         const room = { pixelMetric: metric, regions: { bridge: false, deck: true } };
+
+        it('using a carried item on a thing, once its rule answers, turns to it and reaches out with the item\'s icon in hand', async () => {
+          strips.clear();
+          const reach = CREW_POSE.reach;
+          const withReach = (): CardArt => {
+            const c = animated();
+            for (let i = 0; i < 6; i++) c.anims![reach + i] = { url: `reach${i}.webp`, frames: 3, cell: [200, 680], anchor: [0.5, 0.9], delays: [100, 300, 100], loop: false, next: 24 + i, hand: [null, [0.7, 0.4], null] };
+            return c;
+          };
+          const { art: a } = art({ texture: async url => { const t = new Texture({ width: 800, height: 680 } as unknown as HTMLImageElement); strips.set(url, t); return t; } });
+          const art2 = { ...a, art: { ...a.art, card: (id: string) => (id === 'picard' ? withReach() : undefined), icon: (id: string) => (id === 'rod' ? 'rod.png' : undefined) } };
+          const { stage, clock, attached, world } = await setup({ art: art2 });
+          await attached;
+          await tick();
+          await frames(stage, clock, 0.2);
+          world.bus.emit({ type: 'actionStarted', verb: 'use', target: 'panel', who: 'picard', other: 'rod', depth: 1 });
+          // (nothing yet: the rule hasn't answered, and the member may have to walk there first)
+          expect(stage.artState().cardAnims.picard).not.toBeGreaterThanOrEqual(reach);
+          world.bus.emit({ type: 'ruleRan', target: 'panel', verb: 'use', group: 'panel/use/0' });
+          const anim = stage.artState().cardAnims.picard!;
+          expect(anim - reach).toBeGreaterThanOrEqual(0);
+          expect(anim - reach).toBeLessThan(6);
+          await frames(stage, clock, 0.15);
+          const held = actorOf(stage, 'picard').group.children.find(o => o.name === 'held') as Sprite | undefined;
+          expect(held).toBeDefined();
+          expect(held!.material.map).toBe(strips.get('rod.png'));
+          // (shown on the frame that holds it, at the hand: right of the feet and above them)
+          expect(held!.visible).toBe(true);
+          expect(held!.center.x).toBeLessThan(0.5);
+          expect(held!.center.y).toBeLessThan(0.5);
+          // (the reach over, the icon goes)
+          await frames(stage, clock, 0.6);
+          expect(actorOf(stage, 'picard').group.children.some(o => o.name === 'held')).toBe(false);
+        });
 
         it('with a memory budget, strips load as they are needed and the least recently used are freed to stay under it', async () => {
           const live = new Set<Texture>();

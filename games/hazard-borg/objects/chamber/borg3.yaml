@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A drone: a layer of the scene (presentation.yaml art.rooms masks). It fires on its timer once the drones are awake, until it is down.
+id: borg3
+name: Borg drone
+screen: away.chamber
+at: spot.borg3
+active: false
+timer: 7
+description: { text: "A Borg drone.", voice: hb_look_drone }
+phaser:
+  health: 2
+  threshold: 0
+  damageFrom: 3
+  gtpFrom: 9
+  gtpUpTo: 2
+  on:
+    # (an adapted drone: a shot below maximum flares on its shield)
+    gtp:
+      - when: { flags: [{ flag: borg3_down, is: false }] }
+        do:
+          - alter: { object: borg3, anim: { play: 4 } }
+          - play: { sound: borg_shield }
+      - when: { flags: [{ flag: borg3_down, is: false }, { flag: told_adapt, is: false }] }
+        do:
+          - flag: { set: told_adapt }
+          - say: { who: kesh, text: "They've adapted to our phaser frequency! Set phasers to maximum!", voice: hb_kesh_adapt }
+    stun: &down
+      - when: { flags: [{ flag: borg3_down, is: false }] }
+        do:
+          - flag: { set: borg3_down }
+          - flag: { add: { flag: drones_down, by: 1 } }
+          - alter: { object: borg3, anim: { play: 3 }, state: 1 }
+          - play: { sound: drone_fall }
+      # (the first drone down brings another, beamed in by the Collective)
+      - when: { flags: [{ flag: borg3_here, is: false }] }
+        do:
+          - flag: { set: borg3_here }
+          - say: { who: voss, text: "One down!", voice: hb_voss_onedown }
+          - wait: { seconds: 1 }
+          - play: { sound: beam_in }
+          - alter: { object: borg3, active: true, anim: { play: 1 } }
+          - say: { who: kesh, text: "Transporter signature! Another drone, beaming in by the node!", voice: hb_kesh_reinforce }
+      - when: { flags: [{ flag: drones_down, atLeast: 3 }] }
+        do:
+          - say: { who: kesh, text: "That's the last of them. The node's exposed. Hit it at maximum!", voice: hb_kesh_clear }
+    kill: *down
+on:
+  look:
+    - when: { checks: [{ object: borg3, state: 1 }] }
+      do:
+        - say: { who: teague, text: "A Borg drone, out of the fight.", voice: hb_look_drone_down }
+          stop: true
+  use:
+    - when: { other: tricorder, flags: [{ flag: borg_awake, is: false }] }
+      do:
+        - say: { who: kesh, text: "Regenerating. Its link to the Collective runs through the relay node.", voice: hb_kesh_drone_scan }
+          stop: true
+    # (a shot at a sleeping drone wakes them all, as touching the node does)
+    - when: { other: phaser, flags: [{ flag: borg_awake, is: false }] }
+      do:
+        - flag: { set: borg_awake }
+        - play: { sound: drone_awaken }
+        - alter: { object: borg1, anim: { play: 1 } }
+        - alter: { object: borg2, anim: { play: 1 } }
+        - say: { who: collective, text: "We are the Borg. Your biological and technological distinctiveness will be added to our own. Resistance is futile.", voice: hb_borg_01 }
+        - say: { who: teague, text: "So much for quiet. Hazard Team, open fire!", voice: hb_teague_fight }
+        - play: { sound: borg_combat }
+  timer:
+    - when: { flags: [{ flag: borg_awake, is: true }, { flag: borg3_down, is: false }, { flag: node_down, is: false }] }
+      do:
+        # (the arm comes up, then the shot: the strip falls back into the looping idle, so the rule waits a set time rather than for the animation)
+        - alter: { object: borg3, anim: { play: 2 } }
+        - wait: { seconds: 0.45 }
+        - react: { who: random, do: { damage: 2 }, shot: true }

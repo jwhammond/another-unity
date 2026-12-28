@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id: okafor
+name: Ensign Okafor
+screen: null
+crew: true
+talk: "@team,30"
+phaser:
+  health: 7
+  threshold: 2
+  damageFrom: 1
+  gtpFrom: 4
+  on:
+    stun:
+      # (every drone shot does 2 against 7 health, so a member goes down on 1, below the threshold, where a medkit treats them)
+      - do:
+          - say: { who: kesh, text: "Okafor's down. Someone grab his medkit!", voice: hb_kesh_down_okafor }

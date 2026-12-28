@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Hazard Team example: an away team in a Borg alcove chamber. Original characters, art and sound (tools/scenario builds the media).
+id: hazard-borg
+public: true
+start:
+  screen: away.chamber
+  entrance: arrival
+  awayTeam: [teague, kesh, voss, okafor]
+  leader: teague
+rules:
+  talkDistance: 3
+  doctor: okafor
+  items: { phaser: phaser, tricorder: tricorder, medkit: medkit, rifle: rifle, grenade: grenade, baton: baton }
+  lines:
+    failLook: { conversation: lines, situation: 1 }
+    failTalk: { conversation: lines, situation: 2 }
+    failUse: { conversation: lines, situation: 3 }
+    failOther: { conversation: lines, situation: 4 }
+    failPhaser: { conversation: lines, situation: 5 }
+    tricorderNothing: { conversation: lines, situation: 6 }
+    medical: { conversation: medical, order: [teague, kesh, voss, okafor] }

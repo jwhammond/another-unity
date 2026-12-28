@@ -212,7 +212,9 @@ export class BrowserPresenter implements Presenter {
    * (awayteam.cpp:1106).
    */
   private soundOf(visual: Visual): EngineSound {
-    if (visual.kind === 'phaserShot') return this.world.content.objects[visual.from]?.crew ? 'phaserCrew' : 'phaserOther';
+    if (visual.kind === 'phaserShot') return visual.weapon === 'rifle' ? 'rifle' : this.world.content.objects[visual.from]?.crew ? 'phaserCrew' : 'phaserOther';
+    if (visual.kind === 'grenade') return 'grenade';
+    if (visual.kind === 'strike') return 'strike';
     if (visual.chodak) return 'beamChodak';
     return visual.out ? 'beamOut' : 'beamIn';
   }

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# An example crew member for the new game: an original character (tools/characters renders the card from these numbers).
+id: captain
+name: Captain Rowan
+role: Commanding officer
+height: 1.74
+skin: '#7a4a30'
+human:
+  gender: 0.0
+  age: 0.62
+  muscle: 0.55
+  weight: 0.45
+  proportions: 0.7
+  race: { african: 0.9, asian: 0.0, caucasian: 0.1 }
+  skin: middleage_african_female
+  hair: ponytail01
+  hairTint: '#3c302c'
+  eyebrows: eyebrow006
+uniform: { style: duty, department: '#8a1619', pips: 4 }

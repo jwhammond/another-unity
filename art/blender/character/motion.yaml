@@ -1,0 +1,18 @@
+# The motion capture the characters move by (art/blender/lib/mocap.py retargets it onto each figure). Each action is a loop cut from
+# one clip of the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, "free for all uses"), in B. Hahne's BVH conversion
+# (cgspeed.com), as the una-dinosauria/cmu-mocap repository serves it. `npm run characters -- setup` downloads the clips, checked
+# against their sha256, into the cache beside MPFB's; they are not kept in the repo.
+#
+# start and length are in the clip's frames (120 a second); a card plays the loop in its action's frames, so a frame lasts
+# length / 120 / frames seconds (a walk's are set by its stride instead, so the feet keep pace with the engine's walking speed).
+# figure.py finds a loop itself when an entry gives `from` and `to` (where to look) in place of start and length.
+source: https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data
+clips:
+  # 07_12 "brisk walk": an officer's purposeful two steps, about 1.9 m/s
+  walk: { clip: '07_12', sha256: 704b63c1ecb291cde10625d2cd6b90d8f77d14763ba9931233ab2dc02148a578, start: 54, length: 105 }
+  # 82_08 "stand still": weight shifting from foot to foot, a glance about
+  idle: { clip: '82_08', sha256: 5f3e7cbbd18456914f94f1e87d2da8515361e325467f86e06b0011ba201045de, start: 387, length: 299 }
+  # 18_08 "conversation - explain with hand gestures": both hands come up to make a point, and go down again
+  talk: { clip: '18_08', sha256: b57e6ba15cf2bde4e6e4233da53425dde6d91952fb2bff17a89c5fce18a1a0ce, start: 1875, length: 191 }
+  # 09_02 "run": a lean, full stride at a run's pace, played when the player hurries (Shift)
+  run: { clip: '09_02', sha256: 96cc613c494a44d593c97e3dd475d10d768eb7fc7ea8c4c6eee813ae69922cb8, start: 33, length: 89 }

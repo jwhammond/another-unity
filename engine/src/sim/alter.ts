@@ -80,7 +80,8 @@ export async function alter(world: World, a: AlterFx, ctx: ActionContext): Promi
   }
 
   // (the object's anim_index, object.cpp:1408: what its picture follows, and what a save keeps; a new sprite leaves it)
-  if (a.anim && !('sprite' in a.anim)) o.anim = 'play' in a.anim ? a.anim.play : -1;
+  // (a crew action is the card's to play: the object's own animation is left as it was)
+  if (a.anim && !('sprite' in a.anim) && !('crew' in a.anim)) o.anim = 'play' in a.anim ? a.anim.play : -1;
   if (a.anim) await world.presenter.anim(id, a.anim);
 
   const source = ctx.target;

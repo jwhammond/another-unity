@@ -76,6 +76,8 @@ export async function react(world: World, r: ReactFx, ctx: ActionContext): Promi
   const health = (id: string) => world.state.phaser[id];
   const threshold = (id: string) => world.content.objects[id]?.phaser?.threshold ?? 0;
   const d = r.do;
+  // (what the view shows it as: the script's own word, else a stun beam for a stun and a weapon's beam for a shot)
+  const by = r.by ?? (d === 'stun' ? 'stun' : r.shot ? 'beam' : undefined);
 
   if (d === 'revive') {
     // to just above being down
@@ -90,14 +92,14 @@ export async function react(world: World, r: ReactFx, ctx: ActionContext): Promi
   } else if (typeof d === 'object' && 'damage' in d) {
     for (const id of objects) {
       await shoot(id);
-      await damageObject(world, id, d.damage);
+      await damageObject(world, id, d.damage, by);
     }
   } else if (d === 'stun') {
     for (const id of objects) {
       const pd = health(id);
       if (!pd || pd.health <= threshold(id)) continue;
       await shoot(id);
-      await damageObject(world, id, pd.health - threshold(id) + 1);
+      await damageObject(world, id, pd.health - threshold(id) + 1, by);
     }
   } else if (d === 'kill') {
     // (down to nothing, which only a medkit fixes)
@@ -105,7 +107,7 @@ export async function react(world: World, r: ReactFx, ctx: ActionContext): Promi
       const pd = health(id);
       if (!pd || pd.health === 0) continue;
       await shoot(id);
-      await damageObject(world, id, pd.health);
+      await damageObject(world, id, pd.health, by);
     }
   } else if (typeof d === 'object' && 'beamIn' in d) {
     const pos = world.marker(here, d.beamIn);

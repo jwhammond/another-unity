@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Hazard Team example (games/hazard-borg): an original character, the team's medic.
+id: okafor
+name: Ensign Okafor
+role: Medic, hazard team
+height: 1.83
+skin: '#5e3a26'
+human:
+  gender: 1.0
+  age: 0.38
+  muscle: 0.6
+  weight: 0.5
+  proportions: 0.65
+  race: { african: 1.0, asian: 0.0, caucasian: 0.0 }
+  skin: young_african_male
+  hair: short04
+  eyebrows: eyebrow002
+uniform: { style: hazard, department: '#1f6c7c' }

@@ -25,7 +25,7 @@ import {
   type Material,
   type WebGLRenderer,
 } from 'three';
-import type { AnimFx, Vec2 } from '../content/types';
+import type { AnimFx, Vec2, Verb } from '../content/types';
 import type { SimEvent } from '../sim/events';
 import type { Visual } from '../sim/presenter';
 import type { StopSignal } from '../sim/stop';
@@ -46,6 +46,8 @@ import { NavMesh } from './navmesh';
 import { fallbackRoom, fitFlat, loadRoom, SCREEN_H, SCREEN_W, type RoomRegion, type RoomView, type Triangle } from './room';
 import type { PresentationClock } from './timeline';
 import { HURRY, Walker } from './walker';
+import { RIFLE, STRIKE, STRIKE_HIT_FRAME, THROW, THROW_RELEASE_FRAME } from './crewAnims';
+import { Particles } from './particles';
 
 /** What a click landed on. */
 export type Hit = { kind: 'object'; id: string } | { kind: 'floor'; at: Vec2 };
@@ -180,6 +182,9 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0;
  * The three.js side of the game: the current screen's room, the crew as capsules, picking, walking and
  * visual effects. It reads the world's state and follows its events; it never changes the state.
  */
+/** Seconds a thrown grenade is in the air. */
+const GRENADE_FLIGHT_S = 0.55;
+
 export class Stage {
   readonly scene = new Scene();
   room: RoomView | null = null;
@@ -215,6 +220,12 @@ export class Stage {
   private loading = false;
   /** A crew member's card texture by object id, loaded once and shared by every room; freed on detach. */
   private readonly cardTextures = new Map<string, Texture>();
+  /** The weapons' bursts: a grenade's blast, a baton's sparks, where a beam lands, a stun's shimmer. */
+  private readonly particles = new Particles(this.scene);
+  /** Items' icons by object, loaded the first time a crew member holds one (ActorView.hold). */
+  private readonly iconTextures = new Map<string, Promise<Texture | null>>();
+  /** What each crew member was last told to do, by crew id: its item and target, so the rule that answers can animate it. */
+  private readonly pending = new Map<string, { verb: Verb; target: string | null; other: string | null }>();
   private readonly cardAsked = new Set<string>();
   /** A crew member's animation strips, by `object/anim`: loaded the first time the player asks. */
   private readonly stripTextures = new Map<string, Texture>();
@@ -275,6 +286,9 @@ export class Stage {
     this.loadToken++;
     this.loading = false;
     const textures = [...this.cardTextures.values(), ...this.stripTextures.values()];
+    for (const icon of this.iconTextures.values()) void icon.then(t => t?.dispose());
+    this.iconTextures.clear();
+    this.pending.clear();
     if (keepFrame) this.hold();
     else {
       this.clearRoom();
@@ -460,6 +474,13 @@ export class Stage {
   }
 
   async anim(object: string, anim: AnimFx): Promise<void> {
+    if ('crew' in anim) {
+      // (a crew member's card does what the scene asks from the way it faces; waiting, the rules wait for it, not for what it goes on into)
+      const actor = this.actors.get(object);
+      const started = actor?.act(anim.crew) ?? null;
+      if (anim.wait && started !== null && actor?.player) await this.opts.clock.after(actor.player.duration(started) / 1000);
+      return;
+    }
     // (a play of the animation a layer is already on starts it again, as SpritePlayer::startAnim does; any other change is the state's `anim`, which the layer follows)
     const layer = this.layers.get(object);
     if (layer && 'play' in anim && anim.play === layer.anim) {
@@ -489,10 +510,87 @@ export class Stage {
 
   async show(visual: Visual): Promise<void> {
     if (visual.kind === 'phaserShot') {
-      await this.shoot(visual.from, visual.to);
+      await this.shoot(visual.from, visual.to, visual.weapon);
+      return;
+    }
+    if (visual.kind === 'grenade') {
+      await this.throwGrenade(visual.from, visual.to);
+      return;
+    }
+    if (visual.kind === 'strike') {
+      await this.strikeBlow(visual.from, visual.to);
       return;
     }
     await this.beam(visual.objects, visual.out, visual.chodak);
+  }
+
+  /** How long a crew member stays at the ready with the rifle after firing it (tools/characters RIFLE_READY). */
+  static readonly RIFLE_READY_MS = 8000;
+
+  /**
+   * A grenade: the thrower turns to the target and throws (THROW + the direction), it leaves the hand on the release frame and flies
+   * in an arc to land at the target, and bursts there: a flash, a ball of fire and smoke after.
+   */
+  private async throwGrenade(from: string, to: string): Promise<void> {
+    const actor = this.actors.get(from);
+    const end = this.groundUnder(to);
+    if (!actor || !end) {
+      await this.opts.clock.after(0);
+      return;
+    }
+    this.faceToward(actor, to);
+    const player = actor.player;
+    const anim = THROW + (((actor.lastDir % 12) + 12) % 12);
+    if (player?.has(anim)) {
+      player.start(anim);
+      actor.updateCard();
+      await this.opts.clock.after(player.startOf(anim, THROW_RELEASE_FRAME) / 1000);
+    }
+    const start = actor.group.position.clone().add(new Vector3(0, ACTOR_HEIGHT * 0.85, 0));
+    const ball = new Mesh(new SphereGeometry(0.05, 10, 8), new MeshStandardMaterial({ color: 0x3a3e44, emissive: 0xe07a2c, emissiveIntensity: 0.4 }));
+    ball.renderOrder = 9_000;
+    this.scene.add(ball);
+    const flight = GRENADE_FLIGHT_S;
+    const lift = Math.max(0.8, start.distanceTo(end) * 0.35);
+    for (let t = 0; t < flight; ) {
+      const k = t / flight;
+      ball.position.lerpVectors(start, end, k);
+      ball.position.y += Math.sin(Math.PI * k) * lift;
+      await this.opts.clock.after(1 / 30);
+      t += 1 / 30;
+    }
+    ball.removeFromParent();
+    ball.geometry.dispose();
+    ball.material.dispose();
+    const at = end.clone().add(new Vector3(0, 0.3, 0));
+    this.particles.burst('flash', at);
+    this.particles.burst('blast', at);
+    this.particles.burst('smoke', end.clone().add(new Vector3(0, 0.4, 0)));
+    await this.opts.clock.after(0.25);
+  }
+
+  /** A blow: the striker turns to the target and swings (STRIKE + the direction); on the frame it lands, sparks fly off the target. */
+  private async strikeBlow(from: string, to: string): Promise<void> {
+    const actor = this.actors.get(from);
+    const target = this.centre(to);
+    if (actor) {
+      this.faceToward(actor, to);
+      const player = actor.player;
+      const anim = STRIKE + (((actor.lastDir % 12) + 12) % 12);
+      if (player?.has(anim)) {
+        player.start(anim);
+        actor.updateCard();
+        await this.opts.clock.after(player.startOf(anim, STRIKE_HIT_FRAME) / 1000);
+      }
+    }
+    if (target) this.particles.burst('sparks', target);
+    await this.opts.clock.after(0.15);
+  }
+
+  /** Where a thing stands on the floor (its centre brought down to the floor), for a grenade to land at. */
+  private groundUnder(id: string): Vector3 | null {
+    const c = this.centre(id);
+    return c ? new Vector3(c.x, 0, c.z) : null;
   }
 
   /** A world point as a pixel of the original's 640x480 picture, through the room's camera. */
@@ -535,10 +633,13 @@ export class Stage {
    * A phaser shot (UnityEngine::phaserShot): the beam from where it leaves the shooter to where it aims at the target, drawn over 16 steps. A crew member
    * fires from the muzzle of the direction the target is in; anyone else from the middle of their sprite. Without the package's phaser table, a plain line.
    */
-  private async shoot(from: string, to: string): Promise<void> {
+  private async shoot(from: string, to: string, weapon?: 'rifle'): Promise<void> {
     const world = this.world;
     const room = this.room;
     const art = this.opts.art?.phaser?.();
+    // (the rifle has its own firing animations, muzzles and colours where the art has them, and leaves the shooter at the ready)
+    const rifle = weapon === 'rifle';
+    const fire = rifle ? RIFLE.fire : FIRE_PHASER;
     const feet = this.footPixel(from);
     const target = this.aimPixel(to);
     if (!world || !room || !art || !feet || !target) {
@@ -554,23 +655,30 @@ export class Stage {
     let held: CardPlayer | null = null;
     if (index >= 0 && index < MUZZLE_CREW) {
       const direction = muzzleDirection(feet, target);
-      const muzzle = art.muzzles[index * MUZZLE_DIRECTIONS + direction];
+      const muzzle = ((rifle ? art.rifleMuzzles : undefined) ?? art.muzzles)[index * MUZZLE_DIRECTIONS + direction];
       const floor = screenFloor(world);
       if (muzzle) start = muzzleStart(feet, muzzle, floor && !floor.empty ? floor.scaleAt(feet) : 256);
       const actor = this.actors.get(from);
       const player = actor?.player;
-      if (muzzle && actor && player?.has(FIRE_PHASER + direction)) {
-        player.set({ kind: 'anim', index: FIRE_PHASER + direction });
+      if (actor && rifle) actor.armedUntil = this.time + Stage.RIFLE_READY_MS;
+      if (muzzle && actor && player?.has(fire + direction)) {
+        player.start(fire + direction);
         actor.updateCard();
-        await this.opts.clock.after(player.startOf(FIRE_PHASER + direction, muzzle.frame) / 1000);
+        await this.opts.clock.after(player.startOf(fire + direction, muzzle.frame) / 1000);
         player.hold(muzzle.frame);
         held = player;
       }
     }
     start ??= this.aimPixel(from) ?? feet;
-    const shot = { from, to, start: this.time, at: { start, target }, view: new BeamView(room.camera, this.scene, art.colours) };
+    // (the rifle's own colours; anyone but the crew, theirs)
+    const colours = (rifle ? art.rifleColours : undefined) ?? (index < 0 ? art.otherColours : undefined) ?? art.colours;
+    const shot = { from, to, start: this.time, at: { start, target }, view: new BeamView(room.camera, this.scene, colours) };
     this.shots.push(shot);
     shot.view.show(beamLines(0, start, target));
+    // (sparks where it lands, in the beam's own colours: more of them for the rifle)
+    const hit = this.centre(to);
+    const hex = (c: [number, number, number]) => `#${c.map(v => v.toString(16).padStart(2, '0')).join('')}`;
+    if (hit) this.particles.burst('impact', hit, { scale: rifle ? 1.5 : 1, colours: [hex(colours.pulse), hex(colours.beamEdge)] });
     await this.opts.clock.after(BEAM_MS / 1000);
     shot.view.dispose();
     this.shots.splice(this.shots.indexOf(shot), 1);
@@ -681,6 +789,7 @@ export class Stage {
   frame(dt: number): void {
     this.time += Math.max(0, dt) * 1000;
     dissolveTick();
+    this.particles.update(Math.max(0, dt));
     for (const b of this.beams) b.update(this.time);
     for (const sh of this.shots) {
       const step = beamStep(this.time - sh.start);
@@ -706,15 +815,22 @@ export class Stage {
     const player = a.player;
     if (!player) return;
     const walker = a.walker;
+    // (one put down plays its fall and lies: ActorView.setDown)
+    if (a.isDown) {
+      a.updateCard();
+      return;
+    }
     if (walker && !walker.done) {
       const dir = this.screenDirection(a, walker.heading);
       if (dir !== null) a.lastDir = dir;
-      player.set({ kind: 'walk', dir: a.lastDir });
+      // (hurrying, a card with a run runs: the walk's pace is the walk's; at the ready with the rifle, it walks with it)
+      const armed = a.armedUntil > this.time;
+      player.set(this.hurry && !armed ? { kind: 'run', dir: a.lastDir } : { kind: 'walk', dir: a.lastDir, ...(armed ? { armed } : {}) });
       a.walkingCard = true;
     } else if (a.walkingCard) {
       a.walkingCard = false;
       a.side = 'front';
-      player.set({ kind: 'stand', dir: a.lastDir });
+      player.set({ kind: 'stand', dir: a.lastDir, ...(a.armedUntil > this.time ? { armed: true } : {}) });
     }
     a.updateCard();
   }
@@ -748,7 +864,8 @@ export class Stage {
     }
     const a = this.actors.get(who);
     const player = a?.player;
-    if (!a || !player || a.walkingCard) return;
+    // (one kneeling or sitting talks as it is)
+    if (!a || !player || a.walkingCard || a.isDown || a.posture()) return;
     if (on) {
       player.set({ kind: 'talk', side: a.side });
     } else {
@@ -760,7 +877,7 @@ export class Stage {
 
   /** An actor turns to a side (or back to the camera): the turn animation, and it speaks that way after. */
   private turnCard(a: ActorView, side: 'front' | 'left' | 'right'): void {
-    if (side === a.side || !a.player || a.walkingCard) {
+    if (side === a.side || !a.player || a.walkingCard || a.isDown || a.posture()) {
       a.side = side;
       return;
     }
@@ -829,8 +946,24 @@ export class Stage {
           });
         }
         break;
-      case 'collapsed':
-        this.actors.get(e.id)?.setDown(true);
+      case 'collapsed': {
+        const a = this.actors.get(e.id);
+        a?.setDown(true, e.cause);
+        if (a && e.cause === 'stun') this.particles.burst('stun', a.group.position.clone().add(new Vector3(0, ACTOR_HEIGHT * 0.5, 0)));
+        break;
+      }
+      case 'hurt': {
+        // (hit and still standing: it staggers, unless it is walking, kneeling or sitting)
+        const a = this.actors.get(e.id);
+        if (a && e.cause === 'stun') this.particles.burst('stun', a.group.position.clone().add(new Vector3(0, ACTOR_HEIGHT * 0.5, 0)), { scale: 0.7 });
+        if (a && !a.walkingCard && !a.isDown && !a.posture()) a.act('stagger');
+        break;
+      }
+      case 'actionStarted':
+        this.actionStarted(e.verb, e.target, e.who, e.other);
+        break;
+      case 'ruleRan':
+        this.ruleRan(e.verb, e.target);
         break;
       case 'recovered':
         this.actors.get(e.id)?.setDown(false);
@@ -853,6 +986,95 @@ export class Stage {
       default:
         break;
     }
+  }
+
+  /**
+   * An action begins. The ones with no rules to wait for animate now: the combadge (a tap on it) and a medical item used on a crew
+   * member (a tricorder scan; the medkit kneeling to a patient who is down, or held out to one standing). The rest are remembered for
+   * the rule that answers them (ruleRan), which comes once the member has walked to the target, if it had to.
+   */
+  private actionStarted(verb: Verb, target: string | null, who: string, other: string | null): void {
+    const world = this.world;
+    if (!world || (verb !== 'use' && verb !== 'get')) return;
+    const id = world.walkerIdFor(who) ?? world.state.currentActor;
+    const items = world.content.rules.items;
+    this.pending.set(id, { verb, target, other });
+    const actor = this.actors.get(id);
+    if (!actor || actor.walkingCard || actor.isDown || actor.posture()) return;
+    if (verb === 'use' && target !== null && target === items.communicator) {
+      this.pending.delete(id);
+      actor.act('hail');
+      return;
+    }
+    const patient = target !== null ? this.actors.get(target) : undefined;
+    if (verb === 'use' && patient && target !== id && other !== null && (other === items.medkit || other === items.medicalTricorder)) {
+      this.pending.delete(id);
+      this.faceToward(actor, target!);
+      if (other === items.medicalTricorder) actor.act('scan');
+      else if (patient.isDown) this.holdItem(actor, actor.act('treat'), other);
+      else this.holdItem(actor, actor.act('reach'), other);
+    }
+  }
+
+  /**
+   * A rule answered what a crew member was told to do, so it is where it needs to be: it turns to the thing and does it. A tricorder
+   * scans; taking a thing reaches for it, or kneels to the floor for one low down, and comes up with it in hand; using a carried item
+   * holds it out (to a crew member, handing it over); using a thing with nothing reaches out to it. The phaser fires on its own.
+   */
+  private ruleRan(verb: Verb, target: string | null): void {
+    const world = this.world;
+    if (!world || (verb !== 'use' && verb !== 'get') || target === null) return;
+    const id = world.state.currentActor;
+    const p = this.pending.get(id);
+    // (a use the other way round runs the item's own rules: the target is the item, and the member turns to the thing all the same)
+    if (!p || p.verb !== verb || (p.target !== target && p.other !== target)) return;
+    this.pending.delete(id);
+    const items = world.content.rules.items;
+    const thing = p.target;
+    const actor = this.actors.get(id);
+    if (!actor || thing === null || actor.walkingCard || actor.isDown || actor.posture()) return;
+    if (p.other === items.phaser) return;
+    const o = world.state.objects[thing];
+    if (!o || o.screen !== this.screen || o.inventory || this.room?.hotspots.get(thing)?.kind === 'transition') return;
+    this.faceToward(actor, thing);
+    if (p.other !== null && (p.other === items.tricorder || p.other === items.medicalTricorder)) actor.act('scan');
+    else if (verb === 'get') this.holdItem(actor, actor.act(this.isLow(actor, thing) ? 'pickup' : 'reach'), thing);
+    else this.holdItem(actor, actor.act('reach'), p.other);
+  }
+
+  /** Puts an item's icon in the hand for the animation just started, once it has loaded (the art's icon for it; none, nothing shows). */
+  private holdItem(actor: ActorView, started: number | null, item: string | null): void {
+    if (started === null || item === null) return;
+    const url = this.opts.art?.icon?.(item);
+    if (url === undefined) return;
+    let icon = this.iconTextures.get(item);
+    if (!icon) {
+      icon = (this.opts.artLoaders ?? defaultLoaders).texture(url, true).catch(() => null);
+      this.iconTextures.set(item, icon);
+    }
+    void icon.then(t => {
+      // (still on the animation it was for: an icon that came late to a reach already over is not shown)
+      if (t && actor.player?.playing() === started) actor.hold(t);
+    });
+  }
+
+  /** Turns a crew member's card to face a thing in the room, by the clock direction it is in on the screen. */
+  private faceToward(actor: ActorView, id: string): void {
+    const at = this.centre(id);
+    if (!at) return;
+    const heading = Math.atan2(at.x - actor.position.x, at.z - actor.position.z);
+    const dir = this.screenDirection(actor, heading);
+    if (dir !== null) actor.lastDir = dir;
+  }
+
+  /** Whether a thing is low on the screen beside a crew member: in the bottom third of the figure's height, from its feet. */
+  private isLow(actor: ActorView, id: string): boolean {
+    const feet = this.pixelOfPoint(actor.group.position);
+    const head = this.pixelOfPoint(actor.group.position.clone().add(new Vector3(0, ACTOR_HEIGHT, 0)));
+    const rect = this.room?.hotspots.get(id)?.rect;
+    const at = rect ? { y: (rect[1] + rect[3]) / 2 } : (() => { const c = this.centre(id); return c ? this.pixelOfPoint(c) : null; })();
+    if (!feet || !head || !at) return false;
+    return at.y > feet.y - (feet.y - head.y) / 3;
   }
 
   /** Which side of the screen a target is on from an actor: the way the original's speakers turn (right, left, or toward the camera when it is straight above or below). */
@@ -1405,6 +1627,7 @@ export class Stage {
   }
 
   private clearRoom(): void {
+    this.particles.clear();
     this.takeRoom().free();
   }
 

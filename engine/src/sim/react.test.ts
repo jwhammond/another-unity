@@ -117,6 +117,22 @@ describe('react', () => {
     expect(seen).toEqual(['stun', 'drone kill']);
   });
 
+  it('says what hurt a crew member: going down, or hit and still standing', async () => {
+    const { w } = setup();
+    const seen: unknown[] = [];
+    w.bus.on(e => { if (e.type === 'collapsed' || e.type === 'hurt') seen.push(e); });
+    // (data has 10 health and a threshold of 3: a blow of 2 leaves them standing, a blast of 6 puts them down)
+    await react(w, { who: 'actor', do: { damage: 2 }, by: 'blow' });
+    await react(w, { who: 'actor', do: { damage: 6 }, by: 'blast' });
+    expect(seen).toEqual([{ type: 'hurt', id: 'data', cause: 'blow' }, { type: 'collapsed', id: 'data', cause: 'blast' }]);
+    seen.length = 0;
+    // (with no word, a stun is a stun beam and a shot a weapon's beam; plain damage says nothing)
+    await react(w, { who: { object: 'picard' }, do: 'stun' });
+    await react(w, { who: 'team', do: { damage: 1 } });
+    expect(seen[0]).toEqual({ type: 'collapsed', id: 'picard', cause: 'stun' });
+    expect(seen.slice(1).every(e => !(e as { cause?: string }).cause)).toBe(true);
+  });
+
   it('kills down to 0, once', async () => {
     const { w, seen } = setup();
     await react(w, { who: { object: 'guard' }, do: 'kill' });

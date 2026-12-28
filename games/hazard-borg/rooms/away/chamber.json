@@ -1,0 +1,259 @@
+{
+  "generated": "apps/editor",
+  "editor": {
+    "scale": {
+      "near": {
+        "y": 440,
+        "scale": 256
+      },
+      "far": {
+        "y": 300,
+        "scale": 132
+      }
+    },
+    "points": {
+      "arrival": {
+        "x": 320,
+        "y": 440
+      },
+      "arrival.1": {
+        "x": 376,
+        "y": 448
+      },
+      "arrival.2": {
+        "x": 264,
+        "y": 448
+      },
+      "arrival.3": {
+        "x": 432,
+        "y": 458
+      },
+      "spot.borg1": {
+        "x": 135,
+        "y": 315
+      },
+      "spot.borg2": {
+        "x": 531,
+        "y": 333
+      },
+      "spot.borg3": {
+        "x": 418,
+        "y": 306
+      },
+      "node": {
+        "x": 348,
+        "y": 310
+      }
+    },
+    "beams": []
+  },
+  "screen": "away.chamber",
+  "world": "away",
+  "background": null,
+  "projection": {
+    "kind": "perspective",
+    "slope": 0.885714,
+    "horizonY": 150.968,
+    "meanScale": 199.314,
+    "topY": 300,
+    "metersPerPixel": 0.0125,
+    "samples": 6,
+    "rms": 0
+  },
+  "camera": {
+    "kind": "perspective",
+    "position": [
+      0,
+      3.613,
+      8.07
+    ],
+    "yfov": 0.8176,
+    "horizonY": 150.968
+  },
+  "regions": [
+    {
+      "name": "deck",
+      "walkable": true,
+      "type": 1,
+      "points": [
+        {
+          "x": -5.261,
+          "z": -5.361
+        },
+        {
+          "x": 5.261,
+          "z": -5.361
+        },
+        {
+          "x": 5.235,
+          "z": -1.598
+        },
+        {
+          "x": 3.397,
+          "z": 1.796
+        },
+        {
+          "x": -3.397,
+          "z": 1.796
+        },
+        {
+          "x": -5.235,
+          "z": -1.598
+        }
+      ],
+      "triangles": [
+        [
+          5,
+          0,
+          1
+        ],
+        [
+          5,
+          1,
+          2
+        ],
+        [
+          5,
+          2,
+          3
+        ],
+        [
+          5,
+          3,
+          4
+        ]
+      ]
+    }
+  ],
+  "markers": {
+    "arrival": {
+      "x": 0,
+      "z": 1.145
+    },
+    "arrival.1": {
+      "x": 0.681,
+      "z": 1.331
+    },
+    "arrival.2": {
+      "x": -0.681,
+      "z": 1.331
+    },
+    "arrival.3": {
+      "x": 1.318,
+      "z": 1.551
+    },
+    "spot.borg1": {
+      "x": -4.075,
+      "z": -4.132
+    },
+    "spot.borg2": {
+      "x": 4.188,
+      "z": -2.926
+    },
+    "spot.borg3": {
+      "x": 2.284,
+      "z": -4.841
+    },
+    "node": {
+      "x": 0.636,
+      "z": -4.516
+    }
+  },
+  "hotspots": [
+    {
+      "object": "node",
+      "at": {
+        "x": 0.679,
+        "z": -5.361
+      },
+      "width": 1.261,
+      "height": 2.715,
+      "depth": 0.05,
+      "pickable": true,
+      "kind": "object",
+      "rect": [
+        322,
+        180,
+        374,
+        292
+      ],
+      "order": 292
+    },
+    {
+      "object": "alcoves",
+      "at": {
+        "x": -5.751,
+        "z": -3.11
+      },
+      "width": 1.413,
+      "height": 3.632,
+      "depth": 0.05,
+      "pickable": true,
+      "kind": "object",
+      "rect": [
+        0,
+        150,
+        70,
+        330
+      ],
+      "order": 330
+    },
+    {
+      "object": "borg1",
+      "at": {
+        "x": -4.075,
+        "z": -4.132
+      },
+      "width": 0.793,
+      "height": 2.159,
+      "depth": 0.05,
+      "pickable": true,
+      "kind": "object",
+      "rect": [
+        117,
+        217,
+        153,
+        315
+      ],
+      "order": 315
+    },
+    {
+      "object": "borg2",
+      "at": {
+        "x": 4.188,
+        "z": -2.926
+      },
+      "width": 0.794,
+      "height": 2.163,
+      "depth": 0.05,
+      "pickable": true,
+      "kind": "object",
+      "rect": [
+        511,
+        224,
+        551,
+        333
+      ],
+      "order": 333
+    },
+    {
+      "object": "borg3",
+      "at": {
+        "x": 2.284,
+        "z": -4.841
+      },
+      "width": 0.792,
+      "height": 2.167,
+      "depth": 0.05,
+      "pickable": true,
+      "kind": "object",
+      "rect": [
+        401,
+        213,
+        435,
+        306
+      ],
+      "order": 306
+    }
+  ]
+}

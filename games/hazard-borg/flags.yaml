@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+borg_awake: { kind: bool }
+borg1_down: { kind: bool }
+borg2_down: { kind: bool }
+borg3_down: { kind: bool }
+borg3_here: { kind: bool }
+told_adapt: { kind: bool }
+node_down: { kind: bool }
+drones_down: { kind: counter }

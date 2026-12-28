@@ -10,6 +10,8 @@ node_modules/
 /apps/web/playwright-report/
 /apps/editor/test-results/
 /apps/editor/playwright-report/
+# the example crew's renders (npm run characters): art, never committed
+/art/characters/renders/
 # made and removed by the editor's e2e (apps/editor/e2e/setup.ts)
 /games/e2e-*/
 # made and removed by the view build's test (apps/editor/scripts/viewBuild.test.ts)
@@ -26,3 +28,10 @@ __pycache__/
 .wrangler/
 .DS_Store
 /test-results/
+/art/scenes/renders/
+
+# the props' painted textures and their working files (art/blender/props/texture_views.py): generated art, not kept
+/art/props/
+
+# measured from Elite Force's models, so kept local (art/blender/props/README.md)
+art/blender/lib/silhouettes.py

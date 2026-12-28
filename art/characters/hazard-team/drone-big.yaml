@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Hazard Team example (games/hazard-borg): a heavier Borg drone, drawn as a scene's layer turned toward the left.
+id: drone-big
+name: Borg drone
+role: Enemy
+height: 1.95
+skin: '#8a8c87'
+enemy: { clock: 7, turns: true }
+human:
+  gender: 1.0
+  age: 0.6
+  muscle: 0.9
+  weight: 0.65
+  proportions: 0.55
+  race: { african: 0.4, asian: 0.0, caucasian: 0.6 }
+uniform: { style: borg, department: '#ff2a1a' }

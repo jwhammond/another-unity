@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Hazard Team example (games/hazard-borg): an original character.
+id: voss
+name: Lieutenant Voss
+role: Tactical officer, hazard team
+height: 1.72
+skin: '#e0b496'
+human:
+  gender: 0.0
+  age: 0.42
+  muscle: 0.65
+  weight: 0.45
+  proportions: 0.7
+  race: { african: 0.0, asian: 0.25, caucasian: 0.75 }
+  skin: young_caucasian_female
+  hair: bob02
+  hairTint: '#5a4636'
+  eyebrows: eyebrow010
+uniform: { style: hazard, department: '#8a1619' }
